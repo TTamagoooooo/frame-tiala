@@ -27,6 +27,12 @@ const POSITION_PRESETS = [
   { label: '右寄せ', x: 100, y: 0 },
 ]
 
+// ワンクリックで「フレーム厚さ + 配置」をまとめて適用するテンプレ
+// （出力サイズ／フォーマットとは別枠。用途ごとに増やせる）
+const USE_CASE_TEMPLATES = [
+  { label: 'インスタ用', framePct: 8, offsetX: 0, offsetY: 0 },
+]
+
 // 画像1枚ぶんのレイアウトを計算（プレビュー描画とドラッグ操作で共有する）
 const computeLayout = (img, outputSize, framePct, offsetX, offsetY) => {
   const size = outputSize
@@ -267,10 +273,7 @@ export default function PhotoFrameSite() {
         <p className="tiala-mono text-[11px] tracking-[0.3em] text-[#A8402F] uppercase mb-3">
           TIALA · Frame Studio
         </p>
-        <h1 className="tiala-display text-3xl sm:text-4xl font-medium text-[#201F1D]">
-          写真に、静かな余白を。
-        </h1>
-        <p className="text-xs text-[#6B6862] mt-3">
+        <p className="text-xs text-[#6B6862]">
           画像をドラッグ＆ドロップ、またはファイルを選んでください。
         </p>
       </header>
@@ -390,6 +393,38 @@ export default function PhotoFrameSite() {
               />
               選択したら自動でダウンロード
             </label>
+
+            {/* 用途テンプレ（フレーム厚さ＋配置をまとめて適用） */}
+            <div>
+              <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B6862] uppercase mb-3">
+                テンプレ
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {USE_CASE_TEMPLATES.map((t) => {
+                  const active = framePct === t.framePct && offsetX === t.offsetX && offsetY === t.offsetY
+                  return (
+                    <button
+                      key={t.label}
+                      type="button"
+                      onClick={() => {
+                        setFramePct(t.framePct)
+                        setOffsetX(t.offsetX)
+                        setOffsetY(t.offsetY)
+                      }}
+                      aria-pressed={active}
+                      className={[
+                        'tiala-chip px-4 py-1.5 rounded-full text-xs border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A8402F] focus-visible:ring-offset-1',
+                        active
+                          ? 'bg-[#A8402F] text-white border-[#A8402F]'
+                          : 'bg-white hover:bg-[#F4F2EC] tiala-hairline text-[#201F1D]',
+                      ].join(' ')}
+                    >
+                      {t.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
 
             {/* フレーム厚さ */}
             <div>
