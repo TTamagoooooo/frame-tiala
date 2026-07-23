@@ -1,142 +1,164 @@
-import React, { useRef, useState, useEffect } from 'react'
+import React, { useRef, useState, useEffect, useCallback } from 'react'
 import JSZip from 'jszip'
 import { saveAs } from 'file-saver'
 
-// ✅ ランダムファイル名生成（ここ！！！）
+// ───────────────────────────────────────────────────────────
+// ユーティリティ
+// ───────────────────────────────────────────────────────────
 const generateRandomFileName = (ext) => {
   const timestamp = Date.now()
   const random = crypto.getRandomValues(new Uint32Array(1))[0].toString(16)
   return `tiala_${timestamp}_${random}.${ext}`
 }
 
-// PhotoFrameSite — React + Tailwind
-// 単一選択 → 白枠画像を自動ダウンロード
-// 複数選択 → ZIPにまとめて自動ダウンロード（ローディング付き）
-
 const FRAME_PRESETS = [
-  { label: "XS", pct: 3 },
-  { label: "S",  pct: 5 },
-  { label: "M",  pct: 8 },
-  { label: "L",  pct: 12 },
-  { label: "XL", pct: 16 },
+  { label: 'XS', pct: 3 },
+  { label: 'S', pct: 5 },
+  { label: 'M', pct: 8 },
+  { label: 'L', pct: 12 },
+  { label: 'XL', pct: 16 },
 ]
 
 const POSITION_PRESETS = [
-  { label: "中央", x: 0, y: 0 },
-  { label: "上寄せ", x: 0, y: -100 },
-  { label: "下寄せ", x: 0, y: 100 },
-  { label: "左寄せ", x: -100, y: 0 },
-  { label: "右寄せ", x: 100, y: 0 },
+  { label: '中央', x: 0, y: 0 },
+  { label: '上寄せ', x: 0, y: -100 },
+  { label: '下寄せ', x: 0, y: 100 },
+  { label: '左寄せ', x: -100, y: 0 },
+  { label: '右寄せ', x: 100, y: 0 },
 ]
 
-
+// 画像1枚ぶんのレイアウトを計算（プレビュー描画とドラッグ操作で共有する）
+const computeLayout = (img, outputSize, framePct, offsetX, offsetY) => {
+  const size = outputSize
+  const border = Math.round((framePct / 100) * size)
+  const innerSize = size - border * 2
+  const scale = Math.min(innerSize / img.width, innerSize / img.height)
+  const w = img.width * scale
+  const h = img.height * scale
+  const maxSlackX = (innerSize - w) / 2
+  const maxSlackY = (innerSize - h) / 2
+  const dx = maxSlackX * (offsetX / 100)
+  const dy = maxSlackY * (offsetY / 100)
+  const x = border + (innerSize - w) / 2 + dx
+  const y = border + (innerSize - h) / 2 + dy
+  return { size, border, innerSize, w, h, x, y, maxSlackX, maxSlackY }
+}
 
 export default function PhotoFrameSite() {
   const canvasRef = useRef(null)
-  const [images, setImages] = useState([])
+  const dragState = useRef(null)
+
+  const [images, setImages] = useState([]) // [{ id, file, image, url }]
   const [framePct, setFramePct] = useState(8)
   const [outputSize, setOutputSize] = useState(2000)
   const [format, setFormat] = useState('jpeg')
   const [offsetX, setOffsetX] = useState(0)
   const [offsetY, setOffsetY] = useState(0)
-  const [dragging, setDragging] = useState(false)
-  const [loading, setLoading] = useState(false) // 🧵 ローディング状態
+  const [dragging, setDragging] = useState(false) // ファイルのドラッグ&ドロップ
+  const [isPositioning, setIsPositioning] = useState(false) // プレビュー上での位置調整
+  const [autoDownload, setAutoDownload] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [progress, setProgress] = useState({ done: 0, total: 0 })
+  const [pendingReady, setPendingReady] = useState(false)
 
   // ✅ ファイル選択時
   const handleFiles = (files) => {
     if (!files || !files.length) return
-
+    const list = Array.from(files)
     const imgs = []
-    Array.from(files).forEach((f) => {
+    list.forEach((f) => {
       const url = URL.createObjectURL(f)
       const img = new Image()
       img.onload = () => {
-        imgs.push({ file: f, image: img })
-        if (imgs.length === files.length) {
+        imgs.push({ id: `${Date.now()}-${Math.random()}`, file: f, image: img, url })
+        if (imgs.length === list.length) {
           setImages(imgs)
+          setPendingReady(true)
         }
-        URL.revokeObjectURL(url)
       }
       img.src = url
     })
   }
 
-  // ✅ ドラッグ&ドロップ処理
+  const removeImage = (id) => {
+    setImages((prev) => {
+      const target = prev.find((i) => i.id === id)
+      if (target) URL.revokeObjectURL(target.url)
+      return prev.filter((i) => i.id !== id)
+    })
+  }
+
+  const clearAll = () => {
+    images.forEach((i) => URL.revokeObjectURL(i.url))
+    setImages([])
+    setPendingReady(false)
+  }
+
+  // ✅ ドラッグ&ドロップ（ファイル）
   const onDrop = (e) => {
     e.preventDefault()
     setDragging(false)
     handleFiles(e.dataTransfer.files)
   }
 
-  // ✅ 共通：白枠合成を「指定canvas」に描く
-  const drawFrameToCanvas = (canvas, img) => {
+  // ✅ 白枠合成を指定 canvas に描画
+  const drawFrameToCanvas = (canvas, img, ox = offsetX, oy = offsetY) => {
     const ctx = canvas.getContext('2d')
-    const size = outputSize
+    const { size, x, y, w, h } = computeLayout(img, outputSize, framePct, ox, oy)
     canvas.width = size
     canvas.height = size
-
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, size, size)
-
-    const border = Math.round((framePct / 100) * size)
-    const innerSize = size - border * 2
-    const scale = Math.min(innerSize / img.width, innerSize / img.height)
-    const w = img.width * scale
-    const h = img.height * scale
-    const dx = ((innerSize - w) / 2) * (offsetX / 100)
-const dy = ((innerSize - h) / 2) * (offsetY / 100)
-
-const x = border + (innerSize - w) / 2 + dx
-const y = border + (innerSize - h) / 2 + dy
-
-
     ctx.drawImage(img, x, y, w, h)
   }
 
-  // ✅ 白枠付き画像の描画（Blobを返す：ZIP/単体DL用）
   const drawToBlob = (img) => {
     return new Promise((resolve) => {
-      // ZIPの安定性優先：毎回新しいcanvasで生成
       const canvas = document.createElement('canvas')
       drawFrameToCanvas(canvas, img)
-
       const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png'
       canvas.toBlob((blob) => resolve(blob), mime, 0.95)
     })
   }
 
-  // ✅ プレビュー描画（画面のcanvasRefへ）
-  const drawPreview = (img) => {
+  const drawPreview = useCallback(() => {
     const canvas = canvasRef.current
-    if (!canvas) return
-    drawFrameToCanvas(canvas, img)
+    if (!canvas || images.length !== 1) return
+    drawFrameToCanvas(canvas, images[0].image)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [images, framePct, outputSize, format, offsetX, offsetY])
+
+  useEffect(() => {
+    drawPreview()
+  }, [drawPreview])
+
+  // ✅ 単体ダウンロード
+  const downloadSingle = async (img) => {
+    const blob = await drawToBlob(img)
+    const ext = format === 'jpeg' ? 'jpg' : 'png'
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = generateRandomFileName(ext)
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
-  // ✅ 画像1枚 → 自動DL
- const downloadSingle = async (_, img) => {
-  const blob = await drawToBlob(img)
-  const ext = format === 'jpeg' ? 'jpg' : 'png'
-  const a = document.createElement('a')
-  const url = URL.createObjectURL(blob)
-
-  a.href = url
-  a.download = generateRandomFileName(ext)
-
-  a.click()
-  URL.revokeObjectURL(url)
-}
-
-
-  // ✅ 複数画像 → ZIP化（ローディングつき）
+  // ✅ 複数 → ZIP（進捗つき）
   const downloadZip = async (imageList) => {
     setLoading(true)
+    setProgress({ done: 0, total: imageList.length })
     try {
       const zip = new JSZip()
-      for (const { file, image } of imageList) {
+      let done = 0
+      for (const { image } of imageList) {
         const blob = await drawToBlob(image)
-        if (!blob) continue
-        const ext = format === 'jpeg' ? 'jpg' : 'png'
-        zip.file(generateRandomFileName(ext), blob)
+        if (blob) {
+          const ext = format === 'jpeg' ? 'jpg' : 'png'
+          zip.file(generateRandomFileName(ext), blob)
+        }
+        done += 1
+        setProgress({ done, total: imageList.length })
       }
       const content = await zip.generateAsync({ type: 'blob' })
       saveAs(content, generateRandomFileName('zip'))
@@ -145,174 +167,330 @@ const y = border + (innerSize - h) / 2 + dy
     }
   }
 
-  // ✅ 自動ダウンロード処理（imagesがセットされた時だけ）
-  useEffect(() => {
+  const runDownload = async () => {
     if (images.length === 0) return
+    if (images.length === 1) {
+      setLoading(true)
+      await downloadSingle(images[0].image)
+      setLoading(false)
+    } else {
+      await downloadZip(images)
+    }
+    setPendingReady(false)
+  }
 
-    const timer = setTimeout(async () => {
-      if (images.length === 1) {
-        await downloadSingle(images[0].file.name, images[0].image)
-      } else {
-        await downloadZip(images)
-      }
+  // ✅ 自動ダウンロード（新しい画像セットが揃ったときのみ）
+  useEffect(() => {
+    if (!autoDownload || !pendingReady || images.length === 0) return
+    const timer = setTimeout(() => {
+      runDownload()
     }, 400)
-
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [images])
+  }, [pendingReady, autoDownload])
 
-  // ✅ プレビュー更新（テンプレ/スライダー/サイズ/フォーマット変更で反映）
-  useEffect(() => {
-  if (images.length !== 1) return
-  drawPreview(images[0].image)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-}, [images, framePct, outputSize, format, offsetX, offsetY])
+  // ✅ プレビュー上でドラッグして位置調整（1枚選択時のみ）
+  const onPreviewPointerDown = (e) => {
+    if (images.length !== 1) return
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const rect = canvas.getBoundingClientRect()
+    const layout = computeLayout(images[0].image, outputSize, framePct, offsetX, offsetY)
+    const displayScale = rect.width / layout.size
+    dragState.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startOffsetX: offsetX,
+      startOffsetY: offsetY,
+      maxSlackX: layout.maxSlackX,
+      maxSlackY: layout.maxSlackY,
+      displayScale,
+    }
+    setIsPositioning(true)
+    canvas.setPointerCapture(e.pointerId)
+  }
 
-  // ✅ UI部
+  const onPreviewPointerMove = (e) => {
+    const st = dragState.current
+    if (!st) return
+    const dxPx = (e.clientX - st.startX) / st.displayScale
+    const dyPx = (e.clientY - st.startY) / st.displayScale
+    const nextX = st.maxSlackX > 0 ? st.startOffsetX + (dxPx / st.maxSlackX) * 100 : st.startOffsetX
+    const nextY = st.maxSlackY > 0 ? st.startOffsetY + (dyPx / st.maxSlackY) * 100 : st.startOffsetY
+    setOffsetX(Math.max(-100, Math.min(100, Math.round(nextX))))
+    setOffsetY(Math.max(-100, Math.min(100, Math.round(nextY))))
+  }
+
+  const onPreviewPointerUp = (e) => {
+    dragState.current = null
+    setIsPositioning(false)
+    const canvas = canvasRef.current
+    if (canvas && canvas.hasPointerCapture?.(e.pointerId)) {
+      canvas.releasePointerCapture(e.pointerId)
+    }
+  }
+
+  const canDrag = images.length === 1
+
   return (
-    <div className="relative min-h-screen bg-gray-50 flex flex-col items-center justify-center py-12 px-4">
-      {/* 🌸 ローディングオーバーレイ */}
+    <div className="tiala-root min-h-screen flex flex-col items-center px-4 py-10 sm:py-16">
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap');
+        .tiala-root { background: #FAFAF7; color: #201F1D; font-family: 'Zen Kaku Gothic New', sans-serif; }
+        .tiala-display { font-family: 'Cormorant Garamond', serif; }
+        .tiala-mono { font-family: 'JetBrains Mono', monospace; letter-spacing: 0.02em; }
+        .tiala-hairline { border-color: #E3DFD6; }
+        .tiala-corner { position: absolute; width: 14px; height: 14px; border-color: #A8402F; opacity: 0.55; }
+        .tiala-corner.tl { top: -1px; left: -1px; border-top: 1.5px solid; border-left: 1.5px solid; }
+        .tiala-corner.tr { top: -1px; right: -1px; border-top: 1.5px solid; border-right: 1.5px solid; }
+        .tiala-corner.bl { bottom: -1px; left: -1px; border-bottom: 1.5px solid; border-left: 1.5px solid; }
+        .tiala-corner.br { bottom: -1px; right: -1px; border-bottom: 1.5px solid; border-right: 1.5px solid; }
+        .tiala-chip { transition: all 0.15s ease; }
+        .tiala-canvas-wrap:active { cursor: grabbing; }
+        @media (prefers-reduced-motion: reduce) {
+          .tiala-chip, .tiala-spin { transition: none !important; animation: none !important; }
+        }
+      `}</style>
+
+      {/* ローディングオーバーレイ */}
       {loading && (
-        <div className="absolute inset-0 bg-white/70 backdrop-blur-sm flex flex-col items-center justify-center z-50 transition">
-          <div className="w-8 h-8 border-4 border-gray-300 border-t-gray-800 rounded-full animate-spin mb-3"></div>
-          <p className="text-sm text-gray-600 animate-pulse">包んでいます…</p>
+        <div className="fixed inset-0 bg-[#FAFAF7]/85 backdrop-blur-sm flex flex-col items-center justify-center z-50">
+          <div className="tiala-spin w-7 h-7 border-[3px] border-[#E3DFD6] border-t-[#201F1D] rounded-full animate-spin mb-4" />
+          <p className="tiala-mono text-xs tracking-widest text-[#6B6862] uppercase">
+            {progress.total > 1 ? `包んでいます … ${progress.done}/${progress.total}` : '包んでいます …'}
+          </p>
         </div>
       )}
 
-      <h1 className="text-2xl font-semibold mb-8 text-gray-800">写真に白いフレームを付けるサイト</h1>
+      {/* ヘッダー */}
+      <header className="w-full max-w-5xl mb-10 sm:mb-14 text-center">
+        <p className="tiala-mono text-[11px] tracking-[0.3em] text-[#A8402F] uppercase mb-3">
+          TIALA · Frame Studio
+        </p>
+        <h1 className="tiala-display text-3xl sm:text-4xl font-medium text-[#201F1D]">
+          写真に、静かな余白を。
+        </h1>
+        <p className="text-xs text-[#6B6862] mt-3">
+          画像をドラッグ＆ドロップ、またはファイルを選んでください。
+        </p>
+      </header>
 
       <div
         onDrop={onDrop}
         onDragOver={(e) => e.preventDefault()}
         onDragEnter={() => setDragging(true)}
         onDragLeave={() => setDragging(false)}
-        className={`w-full max-w-4xl p-8 border-2 ${
-          dragging ? 'border-gray-400 bg-white' : 'border-gray-200 bg-white/70'
-        } border-dashed rounded-xl flex flex-col md:flex-row gap-8 items-center`}
+        className={[
+          'w-full max-w-5xl rounded-sm border transition-colors',
+          dragging ? 'border-[#201F1D] bg-white' : 'tiala-hairline bg-white/60',
+        ].join(' ')}
       >
-        <div className="flex-1 w-full">
-          <p className="text-sm text-gray-600">画像をドラッグ＆ドロップ、または複数選択してください。</p>
+        <div className="flex flex-col lg:flex-row">
+          {/* プレビュー（マット紙の上に置かれた印画紙、というイメージ） */}
+          <div className="lg:w-[52%] p-6 sm:p-10 flex flex-col items-center border-b lg:border-b-0 lg:border-r tiala-hairline">
+            <div className="w-full flex items-center justify-between mb-4">
+              <p className="tiala-mono text-[10px] tracking-[0.25em] text-[#6B6862] uppercase">Preview</p>
+              {canDrag && (
+                <p className="tiala-mono text-[10px] text-[#A8402F]">
+                  {isPositioning ? 'ドラッグ中 …' : 'ドラッグで位置調整'}
+                </p>
+              )}
+            </div>
 
-          <div className="mt-4 flex gap-3 items-center">
-            <button
-              onClick={() => document.getElementById('fileInput').click()}
-              className="bg-gray-100 px-4 py-2 rounded text-sm hover:bg-gray-200"
-            >
-              ファイルを選ぶ
-            </button>
+            <div className="tiala-canvas-wrap relative w-full aspect-square max-w-md bg-white shadow-[0_1px_0_#E3DFD6] flex items-center justify-center">
+              <div className="tiala-corner tl" />
+              <div className="tiala-corner tr" />
+              <div className="tiala-corner bl" />
+              <div className="tiala-corner br" />
 
-            <input
-              id="fileInput"
-              type="file"
-              accept="image/*"
-              multiple
-              onClick={(e) => (e.target.value = null)} // 同じファイルを選び直せる
-              style={{ display: 'none' }}
-              onChange={(e) => handleFiles(e.target.files)}
-            />
+              {images.length === 1 ? (
+                <canvas
+                  ref={canvasRef}
+                  onPointerDown={onPreviewPointerDown}
+                  onPointerMove={onPreviewPointerMove}
+                  onPointerUp={onPreviewPointerUp}
+                  onPointerCancel={onPreviewPointerUp}
+                  className="w-full h-full object-contain touch-none"
+                  style={{ cursor: canDrag ? 'grab' : 'default' }}
+                />
+              ) : images.length > 1 ? (
+                <p className="text-xs text-[#6B6862] text-center px-6">
+                  {images.length}枚を選択中 — 個別プレビューはありません
+                </p>
+              ) : (
+                <p className="text-xs text-[#B5B0A5] text-center px-6">ここにプレビューが表示されます</p>
+              )}
+            </div>
 
-            <button
-              onClick={() => setImages([])}
-              className="text-sm px-4 py-2 border rounded bg-white hover:bg-gray-50"
-            >
-              消去
-            </button>
+            {/* コンタクトシート（複数選択時のサムネイル一覧） */}
+            {images.length > 0 && (
+              <div className="w-full mt-6">
+                <div className="flex items-center justify-between mb-2">
+                  <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B6862] uppercase">
+                    選択中 {images.length}枚
+                  </p>
+                  <button
+                    onClick={clearAll}
+                    className="text-[11px] text-[#6B6862] hover:text-[#A8402F] underline underline-offset-2"
+                  >
+                    すべて消去
+                  </button>
+                </div>
+                <div className="grid grid-cols-5 sm:grid-cols-6 gap-2 max-h-40 overflow-y-auto pr-1">
+                  {images.map((it) => (
+                    <div key={it.id} className="relative group aspect-square border tiala-hairline bg-white overflow-hidden">
+                      <img src={it.url} alt="" className="w-full h-full object-cover" />
+                      <button
+                        onClick={() => removeImage(it.id)}
+                        aria-label="この画像を削除"
+                        className="absolute inset-0 bg-black/0 group-hover:bg-black/40 text-white text-[10px] opacity-0 group-hover:opacity-100 transition flex items-center justify-center focus:opacity-100 focus:bg-black/40"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
-          <div className="mt-6 grid grid-cols-2 gap-4 text-sm">
-            <label>フレーム厚さ (%):
-              <div className="mt-2 flex flex-wrap gap-2">
-                {FRAME_PRESETS.map(p => (
+          {/* コントロールパネル */}
+          <div className="lg:w-[48%] p-6 sm:p-10 flex flex-col gap-8">
+            <div className="flex flex-wrap gap-3">
+              <button
+                onClick={() => document.getElementById('fileInput').click()}
+                className="tiala-chip bg-[#201F1D] text-white text-xs px-5 py-2.5 rounded-sm hover:bg-[#3a3835] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A8402F] focus-visible:ring-offset-2"
+              >
+                ファイルを選ぶ
+              </button>
+              <input
+                id="fileInput"
+                type="file"
+                accept="image/*"
+                multiple
+                onClick={(e) => (e.target.value = null)}
+                style={{ display: 'none' }}
+                onChange={(e) => handleFiles(e.target.files)}
+              />
+              <button
+                onClick={runDownload}
+                disabled={images.length === 0 || loading}
+                className="tiala-chip text-xs px-5 py-2.5 rounded-sm border tiala-hairline bg-white hover:bg-[#F4F2EC] disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A8402F] focus-visible:ring-offset-2"
+              >
+                ダウンロード
+              </button>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-[#6B6862] -mt-4">
+              <input
+                type="checkbox"
+                checked={autoDownload}
+                onChange={(e) => setAutoDownload(e.target.checked)}
+                className="accent-[#201F1D]"
+              />
+              選択したら自動でダウンロード
+            </label>
+
+            {/* フレーム厚さ */}
+            <div>
+              <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B6862] uppercase mb-3">
+                フレーム厚さ <span className="text-[#A8402F]">{framePct}%</span>
+              </p>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {FRAME_PRESETS.map((p) => (
                   <button
                     key={p.label}
                     type="button"
                     onClick={() => setFramePct(p.pct)}
-                    className={[
-                      "px-3 py-1 rounded-full text-xs border transition",
-                      framePct === p.pct
-                        ? "bg-gray-900 text-white border-gray-900"
-                        : "bg-white hover:bg-gray-50 border-gray-200 text-gray-700"
-                    ].join(" ")}
                     aria-pressed={framePct === p.pct}
-                    title={`${p.pct}%`}
+                    className={[
+                      'tiala-chip px-3 py-1.5 rounded-full text-xs border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A8402F] focus-visible:ring-offset-1',
+                      framePct === p.pct
+                        ? 'bg-[#201F1D] text-white border-[#201F1D]'
+                        : 'bg-white hover:bg-[#F4F2EC] tiala-hairline text-[#201F1D]',
+                    ].join(' ')}
                   >
-                    {p.label} <span className="opacity-70">{p.pct}%</span>
+                    {p.label} <span className="opacity-60 tiala-mono">{p.pct}%</span>
                   </button>
                 ))}
               </div>
-
               <input
                 type="range"
                 min="2"
                 max="20"
                 value={framePct}
                 onChange={(e) => setFramePct(Number(e.target.value))}
-                className="w-full mt-2"
+                className="w-full accent-[#201F1D]"
               />
+            </div>
 
-              
-            </label>
-
-            <label className="col-span-2">
-  配置テンプレ
-  <div className="mt-2 flex flex-wrap gap-2">
-    {POSITION_PRESETS.map(p => (
-      <button
-        key={p.label}
-        type="button"
-        onClick={() => {
-          setOffsetX(p.x)
-          setOffsetY(p.y)
-        }}
-        className={[
-          "px-3 py-1 rounded-full text-xs border transition",
-          offsetX === p.x && offsetY === p.y
-            ? "bg-gray-900 text-white border-gray-900"
-            : "bg-white hover:bg-gray-50 border-gray-200 text-gray-700"
-        ].join(" ")}
-      >
-        {p.label}
-      </button>
-    ))}
-  </div>
-</label>
-
-
-            <label>出力サイズ (px):
-              <select value={outputSize} onChange={(e) => setOutputSize(Number(e.target.value))} className="w-full p-2 border rounded">
-                <option value={1200}>1200</option>
-                <option value={1600}>1600</option>
-                <option value={2000}>2000</option>
-                <option value={3000}>3000</option>
-              </select>
-            </label>
-
-            <label>フォーマット:
-              <div className="flex gap-3 mt-1">
-                <label><input type="radio" checked={format === 'png'} onChange={() => setFormat('png')} /> PNG</label>
-                <label><input type="radio" checked={format === 'jpeg'} onChange={() => setFormat('jpeg')} /> JPEG</label>
+            {/* 配置 */}
+            <div>
+              <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B6862] uppercase mb-3">配置</p>
+              <div className="flex flex-wrap gap-2">
+                {POSITION_PRESETS.map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => {
+                      setOffsetX(p.x)
+                      setOffsetY(p.y)
+                    }}
+                    aria-pressed={offsetX === p.x && offsetY === p.y}
+                    className={[
+                      'tiala-chip px-3 py-1.5 rounded-full text-xs border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A8402F] focus-visible:ring-offset-1',
+                      offsetX === p.x && offsetY === p.y
+                        ? 'bg-[#201F1D] text-white border-[#201F1D]'
+                        : 'bg-white hover:bg-[#F4F2EC] tiala-hairline text-[#201F1D]',
+                    ].join(' ')}
+                  >
+                    {p.label}
+                  </button>
+                ))}
               </div>
-            </label>
-          </div>
-        </div>
-
-        <div className="w-80 flex-shrink-0">
-          <div className="bg-white p-3 rounded shadow-sm">
-            <p className="text-xs text-gray-500 mb-2">プレビュー</p>
-            <div className="w-full h-80 flex items-center justify-center">
-              {images.length === 1 ? (
-                <canvas ref={canvasRef} className="w-full h-full object-contain" />
-              ) : images.length > 1 ? (
-                <p className="text-gray-400 text-center">複数画像を処理中です…</p>
-              ) : (
-                <p className="text-gray-400 text-center">ここにプレビューが表示されます</p>
+              {canDrag && (
+                <p className="text-[11px] text-[#B5B0A5] mt-2">
+                  プレビュー画像を直接ドラッグしても調整できます
+                </p>
               )}
+            </div>
+
+            {/* 出力サイズ / フォーマット */}
+            <div className="grid grid-cols-2 gap-6">
+              <label className="text-xs text-[#6B6862]">
+                出力サイズ (px)
+                <select
+                  value={outputSize}
+                  onChange={(e) => setOutputSize(Number(e.target.value))}
+                  className="w-full mt-2 p-2 border tiala-hairline rounded-sm bg-white text-[#201F1D] tiala-mono text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A8402F]"
+                >
+                  <option value={1200}>1200</option>
+                  <option value={1600}>1600</option>
+                  <option value={2000}>2000</option>
+                  <option value={3000}>3000</option>
+                </select>
+              </label>
+              <div className="text-xs text-[#6B6862]">
+                フォーマット
+                <div className="flex gap-4 mt-2">
+                  <label className="flex items-center gap-1.5">
+                    <input type="radio" checked={format === 'jpeg'} onChange={() => setFormat('jpeg')} className="accent-[#201F1D]" />
+                    JPEG
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input type="radio" checked={format === 'png'} onChange={() => setFormat('png')} className="accent-[#201F1D]" />
+                    PNG
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <footer className="mt-10 text-sm text-gray-500">© 2025 TIALA.</footer>
+      <footer className="mt-10 tiala-mono text-[10px] tracking-[0.2em] text-[#B5B0A5] uppercase">
+        © 2025 TIALA
+      </footer>
     </div>
   )
 }
