@@ -33,21 +33,31 @@ const USE_CASE_TEMPLATES = [
   { label: 'インスタ用', framePct: 8, offsetX: 0, offsetY: 0 },
 ]
 
+const RATIO_PRESETS = [
+  { label: '1:1', w: 1, h: 1 },
+  { label: '4:5', w: 4, h: 5 },
+  { label: '3:4', w: 3, h: 4 },
+  { label: '16:9', w: 16, h: 9 },
+  { label: '9:16', w: 9, h: 16 },
+]
+
 // 画像1枚ぶんのレイアウトを計算（プレビュー描画とドラッグ操作で共有する）
-const computeLayout = (img, outputSize, framePct, offsetX, offsetY) => {
-  const size = outputSize
-  const border = Math.round((framePct / 100) * size)
-  const innerSize = size - border * 2
-  const scale = Math.min(innerSize / img.width, innerSize / img.height)
+const computeLayout = (img, outputSize, framePct, offsetX, offsetY, ratio) => {
+  const canvasW = ratio.w >= ratio.h ? outputSize : Math.round(outputSize * (ratio.w / ratio.h))
+  const canvasH = ratio.w >= ratio.h ? Math.round(outputSize * (ratio.h / ratio.w)) : outputSize
+  const border = Math.round((framePct / 100) * Math.min(canvasW, canvasH))
+  const innerW = canvasW - border * 2
+  const innerH = canvasH - border * 2
+  const scale = Math.min(innerW / img.width, innerH / img.height)
   const w = img.width * scale
   const h = img.height * scale
-  const maxSlackX = (innerSize - w) / 2
-  const maxSlackY = (innerSize - h) / 2
+  const maxSlackX = (innerW - w) / 2
+  const maxSlackY = (innerH - h) / 2
   const dx = maxSlackX * (offsetX / 100)
   const dy = maxSlackY * (offsetY / 100)
-  const x = border + (innerSize - w) / 2 + dx
-  const y = border + (innerSize - h) / 2 + dy
-  return { size, border, innerSize, w, h, x, y, maxSlackX, maxSlackY }
+  const x = border + (innerW - w) / 2 + dx
+  const y = border + (innerH - h) / 2 + dy
+  return { canvasW, canvasH, border, innerW, innerH, w, h, x, y, maxSlackX, maxSlackY }
 }
 
 export default function PhotoFrameSite() {
@@ -58,6 +68,8 @@ export default function PhotoFrameSite() {
   const [framePct, setFramePct] = useState(8)
   const [outputSize, setOutputSize] = useState(2000)
   const [format, setFormat] = useState('jpeg')
+  const [quality, setQuality] = useState(0.92)
+  const [ratio, setRatio] = useState(RATIO_PRESETS[0])
   const [offsetX, setOffsetX] = useState(0)
   const [offsetY, setOffsetY] = useState(0)
   const [dragging, setDragging] = useState(false) // ファイルのドラッグ&ドロップ
@@ -86,6 +98,28 @@ export default function PhotoFrameSite() {
     })
   }
 
+  // ✅ クリップボードからの貼り付け（Ctrl+V / Cmd+V）
+  useEffect(() => {
+    const onPaste = (e) => {
+      const items = e.clipboardData?.items
+      if (!items) return
+      const files = []
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const file = item.getAsFile()
+          if (file) files.push(file)
+        }
+      }
+      if (files.length) {
+        e.preventDefault()
+        handleFiles(files)
+      }
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const removeImage = (id) => {
     setImages((prev) => {
       const target = prev.find((i) => i.id === id)
@@ -110,11 +144,11 @@ export default function PhotoFrameSite() {
   // ✅ 白枠合成を指定 canvas に描画
   const drawFrameToCanvas = (canvas, img, ox = offsetX, oy = offsetY) => {
     const ctx = canvas.getContext('2d')
-    const { size, x, y, w, h } = computeLayout(img, outputSize, framePct, ox, oy)
-    canvas.width = size
-    canvas.height = size
+    const { canvasW, canvasH, x, y, w, h } = computeLayout(img, outputSize, framePct, ox, oy, ratio)
+    canvas.width = canvasW
+    canvas.height = canvasH
     ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, size, size)
+    ctx.fillRect(0, 0, canvasW, canvasH)
     ctx.drawImage(img, x, y, w, h)
   }
 
@@ -123,7 +157,7 @@ export default function PhotoFrameSite() {
       const canvas = document.createElement('canvas')
       drawFrameToCanvas(canvas, img)
       const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png'
-      canvas.toBlob((blob) => resolve(blob), mime, 0.95)
+      canvas.toBlob((blob) => resolve(blob), mime, format === 'jpeg' ? quality : undefined)
     })
   }
 
@@ -132,7 +166,7 @@ export default function PhotoFrameSite() {
     if (!canvas || images.length !== 1) return
     drawFrameToCanvas(canvas, images[0].image)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [images, framePct, outputSize, format, offsetX, offsetY])
+  }, [images, framePct, outputSize, format, quality, offsetX, offsetY, ratio])
 
   useEffect(() => {
     drawPreview()
@@ -201,8 +235,8 @@ export default function PhotoFrameSite() {
     const canvas = canvasRef.current
     if (!canvas) return
     const rect = canvas.getBoundingClientRect()
-    const layout = computeLayout(images[0].image, outputSize, framePct, offsetX, offsetY)
-    const displayScale = rect.width / layout.size
+    const layout = computeLayout(images[0].image, outputSize, framePct, offsetX, offsetY, ratio)
+    const displayScale = rect.width / layout.canvasW
     dragState.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -274,7 +308,7 @@ export default function PhotoFrameSite() {
           TIALA · Frame Studio
         </p>
         <p className="text-xs text-[#6B6862]">
-          画像をドラッグ＆ドロップ、またはファイルを選んでください。
+          画像をドラッグ＆ドロップ、ファイル選択、または Ctrl+V(⌘V) で貼り付け。
         </p>
       </header>
 
@@ -300,7 +334,10 @@ export default function PhotoFrameSite() {
               )}
             </div>
 
-            <div className="tiala-canvas-wrap relative w-full aspect-square max-w-md bg-white shadow-[0_1px_0_#E3DFD6] flex items-center justify-center">
+            <div
+              className="tiala-canvas-wrap relative w-full max-w-md bg-white shadow-[0_1px_0_#E3DFD6] flex items-center justify-center"
+              style={{ aspectRatio: `${ratio.w} / ${ratio.h}` }}
+            >
               <div className="tiala-corner tl" />
               <div className="tiala-corner tr" />
               <div className="tiala-corner bl" />
@@ -426,6 +463,29 @@ export default function PhotoFrameSite() {
               </div>
             </div>
 
+            {/* 比率 */}
+            <div>
+              <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B6862] uppercase mb-3">比率</p>
+              <div className="flex flex-wrap gap-2">
+                {RATIO_PRESETS.map((r) => (
+                  <button
+                    key={r.label}
+                    type="button"
+                    onClick={() => setRatio(r)}
+                    aria-pressed={ratio.label === r.label}
+                    className={[
+                      'tiala-chip px-3 py-1.5 rounded-full text-xs border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A8402F] focus-visible:ring-offset-1',
+                      ratio.label === r.label
+                        ? 'bg-[#201F1D] text-white border-[#201F1D]'
+                        : 'bg-white hover:bg-[#F4F2EC] tiala-hairline text-[#201F1D]',
+                    ].join(' ')}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* フレーム厚さ */}
             <div>
               <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B6862] uppercase mb-3">
@@ -519,6 +579,27 @@ export default function PhotoFrameSite() {
                 </div>
               </div>
             </div>
+
+            {format === 'jpeg' && (
+              <div>
+                <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B6862] uppercase mb-3">
+                  画質 <span className="text-[#A8402F]">{Math.round(quality * 100)}%</span>
+                </p>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="1"
+                  step="0.01"
+                  value={quality}
+                  onChange={(e) => setQuality(Number(e.target.value))}
+                  className="w-full accent-[#201F1D]"
+                />
+                <div className="flex justify-between text-[10px] text-[#B5B0A5] mt-1">
+                  <span>軽量</span>
+                  <span>高画質</span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
