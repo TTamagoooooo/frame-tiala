@@ -11,6 +11,80 @@ const generateRandomFileName = (ext) => {
   return `tiala_${timestamp}_${random}.${ext}`
 }
 
+// ★ 追加：JPEGバイナリからEXIF（APP1セグメント）を抽出する
+const extractExifSegment = (arrayBuffer) => {
+  const view = new DataView(arrayBuffer)
+  if (view.byteLength < 4 || view.getUint16(0, false) !== 0xffd8) return null // JPEGではない
+
+  let offset = 2
+  while (offset + 4 <= view.byteLength) {
+    const marker = view.getUint16(offset, false)
+    if (marker === 0xffda || marker === 0xffd9) break // SOS または EOI に到達
+
+    const length = view.getUint16(offset + 2, false)
+    if (offset + 2 + length > view.byteLength) break
+
+    // APP1 (0xFFE1) かつ "Exif\0\0" で始まるセグメントを探す
+    if (
+      marker === 0xffe1 &&
+      length >= 8 &&
+      view.getUint32(offset + 4, false) === 0x45786966 && // "Exif"
+      view.getUint16(offset + 8, false) === 0x0000
+    ) {
+      const segBytes = new Uint8Array(arrayBuffer.slice(offset, offset + 2 + length))
+      // Canvas描画後は画像が既に正立しているため、二重回転を防ぐ目的でOrientation(0x0112)を1に書き換える
+      resetExifOrientation(segBytes)
+      return segBytes
+    }
+    offset += 2 + length
+  }
+  return null
+}
+
+// ★ 追加：EXIF内のOrientationタグを 1（通常）にリセット
+const resetExifOrientation = (segBytes) => {
+  try {
+    const view = new DataView(segBytes.buffer, segBytes.byteOffset, segBytes.byteLength)
+    const tiffStart = 10 // marker(2) + length(2) + "Exif\0\0"(6)
+    if (tiffStart + 8 > view.byteLength) return
+
+    const byteOrder = view.getUint16(tiffStart, false)
+    const littleEndian = byteOrder === 0x4949 // "II"
+    if (!littleEndian && byteOrder !== 0x4d4d) return // "MM" 以外は無視
+
+    const ifdOffset = view.getUint32(tiffStart + 4, littleEndian)
+    const dirStart = tiffStart + ifdOffset
+    if (dirStart + 2 > view.byteLength) return
+
+    const entries = view.getUint16(dirStart, littleEndian)
+    for (let i = 0; i < entries; i++) {
+      const entryOffset = dirStart + 2 + i * 12
+      if (entryOffset + 12 > view.byteLength) break
+      const tag = view.getUint16(entryOffset, littleEndian)
+      if (tag === 0x0112) {
+        // Orientation tag (SHORT = 3)
+        view.setUint16(entryOffset + 8, 1, littleEndian)
+        break
+      }
+    }
+  } catch {
+    // 解析に失敗してもそのままEXIFを返す
+  }
+}
+
+// ★ 追加：書き出したJPEGのBlobにEXIF（APP1）を先頭へ挿入する
+const insertExifIntoJpegBlob = async (blob, exifSegment) => {
+  if (!exifSegment) return blob
+  const outBuf = await blob.arrayBuffer()
+  const outView = new DataView(outBuf)
+  if (outView.byteLength < 2 || outView.getUint16(0, false) !== 0xffd8) return blob
+
+  // SOI(2バイト)の直後にAPP1(EXIF)を差し込み、残りを続ける
+  const soi = outBuf.slice(0, 2)
+  const rest = outBuf.slice(2)
+  return new Blob([soi, exifSegment, rest], { type: 'image/jpeg' })
+}
+
 const FRAME_PRESETS = [
   { label: 'XS', pct: 3 },
   { label: 'S', pct: 5 },
@@ -27,8 +101,6 @@ const POSITION_PRESETS = [
   { label: '右寄せ', x: 100, y: 0 },
 ]
 
-// ワンクリックで「フレーム厚さ + 配置」をまとめて適用するテンプレ
-// （出力サイズ／フォーマットとは別枠。用途ごとに増やせる）
 const USE_CASE_TEMPLATES = [
   { label: 'インスタ用', framePct: 8, offsetX: 0, offsetY: 0 },
 ]
@@ -41,7 +113,6 @@ const RATIO_PRESETS = [
   { label: '9:16', w: 9, h: 16 },
 ]
 
-// 画像1枚ぶんのレイアウトを計算（プレビュー描画とドラッグ操作で共有する）
 const computeLayout = (img, outputSize, framePct, offsetX, offsetY, ratio) => {
   const canvasW = ratio.w >= ratio.h ? outputSize : Math.round(outputSize * (ratio.w / ratio.h))
   const canvasH = ratio.w >= ratio.h ? Math.round(outputSize * (ratio.h / ratio.w)) : outputSize
@@ -64,7 +135,7 @@ export default function PhotoFrameSite() {
   const canvasRef = useRef(null)
   const dragState = useRef(null)
 
-  const [images, setImages] = useState([]) // [{ id, file, image, url }]
+  const [images, setImages] = useState([]) // [{ id, file, image, url, exifSegment }]
   const [framePct, setFramePct] = useState(8)
   const [outputSize, setOutputSize] = useState(2000)
   const [format, setFormat] = useState('jpeg')
@@ -72,23 +143,38 @@ export default function PhotoFrameSite() {
   const [ratio, setRatio] = useState(RATIO_PRESETS[0])
   const [offsetX, setOffsetX] = useState(0)
   const [offsetY, setOffsetY] = useState(0)
-  const [dragging, setDragging] = useState(false) // ファイルのドラッグ&ドロップ
-  const [isPositioning, setIsPositioning] = useState(false) // プレビュー上での位置調整
+  const [dragging, setDragging] = useState(false)
+  const [isPositioning, setIsPositioning] = useState(false)
   const [autoDownload, setAutoDownload] = useState(true)
   const [loading, setLoading] = useState(false)
   const [progress, setProgress] = useState({ done: 0, total: 0 })
   const [pendingReady, setPendingReady] = useState(false)
 
-  // ✅ ファイル選択時
+  // ✅ ファイル選択時（★ EXIFも同時に読み取る）
   const handleFiles = (files) => {
     if (!files || !files.length) return
     const list = Array.from(files)
     const imgs = []
-    list.forEach((f) => {
+
+    list.forEach(async (f) => {
+      let exifSegment = null
+      try {
+        const buf = await f.arrayBuffer()
+        exifSegment = extractExifSegment(buf)
+      } catch {
+        exifSegment = null
+      }
+
       const url = URL.createObjectURL(f)
       const img = new Image()
       img.onload = () => {
-        imgs.push({ id: `${Date.now()}-${Math.random()}`, file: f, image: img, url })
+        imgs.push({
+          id: `${Date.now()}-${Math.random()}`,
+          file: f,
+          image: img,
+          url,
+          exifSegment, // ★ 保持
+        })
         if (imgs.length === list.length) {
           setImages(imgs)
           setPendingReady(true)
@@ -134,14 +220,12 @@ export default function PhotoFrameSite() {
     setPendingReady(false)
   }
 
-  // ✅ ドラッグ&ドロップ（ファイル）
   const onDrop = (e) => {
     e.preventDefault()
     setDragging(false)
     handleFiles(e.dataTransfer.files)
   }
 
-  // ✅ 白枠合成を指定 canvas に描画
   const drawFrameToCanvas = (canvas, img, ox = offsetX, oy = offsetY) => {
     const ctx = canvas.getContext('2d')
     const { canvasW, canvasH, x, y, w, h } = computeLayout(img, outputSize, framePct, ox, oy, ratio)
@@ -152,12 +236,24 @@ export default function PhotoFrameSite() {
     ctx.drawImage(img, x, y, w, h)
   }
 
-  const drawToBlob = (img) => {
+  // ★ 変更：item全体を受け取り、JPEG出力時はEXIFを戻す
+  const drawToBlob = (item) => {
     return new Promise((resolve) => {
       const canvas = document.createElement('canvas')
-      drawFrameToCanvas(canvas, img)
+      drawFrameToCanvas(canvas, item.image)
       const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png'
-      canvas.toBlob((blob) => resolve(blob), mime, format === 'jpeg' ? quality : undefined)
+      canvas.toBlob(
+        async (blob) => {
+          if (blob && format === 'jpeg' && item.exifSegment) {
+            const withExif = await insertExifIntoJpegBlob(blob, item.exifSegment)
+            resolve(withExif)
+          } else {
+            resolve(blob)
+          }
+        },
+        mime,
+        format === 'jpeg' ? quality : undefined
+      )
     })
   }
 
@@ -173,8 +269,8 @@ export default function PhotoFrameSite() {
   }, [drawPreview])
 
   // ✅ 単体ダウンロード
-  const downloadSingle = async (img) => {
-    const blob = await drawToBlob(img)
+  const downloadSingle = async (item) => {
+    const blob = await drawToBlob(item)
     const ext = format === 'jpeg' ? 'jpg' : 'png'
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -191,8 +287,8 @@ export default function PhotoFrameSite() {
     try {
       const zip = new JSZip()
       let done = 0
-      for (const { image } of imageList) {
-        const blob = await drawToBlob(image)
+      for (const item of imageList) {
+        const blob = await drawToBlob(item)
         if (blob) {
           const ext = format === 'jpeg' ? 'jpg' : 'png'
           zip.file(generateRandomFileName(ext), blob)
@@ -211,7 +307,7 @@ export default function PhotoFrameSite() {
     if (images.length === 0) return
     if (images.length === 1) {
       setLoading(true)
-      await downloadSingle(images[0].image)
+      await downloadSingle(images[0])
       setLoading(false)
     } else {
       await downloadZip(images)
@@ -219,7 +315,6 @@ export default function PhotoFrameSite() {
     setPendingReady(false)
   }
 
-  // ✅ 自動ダウンロード（新しい画像セットが揃ったときのみ）
   useEffect(() => {
     if (!autoDownload || !pendingReady || images.length === 0) return
     const timer = setTimeout(() => {
@@ -229,7 +324,6 @@ export default function PhotoFrameSite() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingReady, autoDownload])
 
-  // ✅ プレビュー上でドラッグして位置調整（1枚選択時のみ）
   const onPreviewPointerDown = (e) => {
     if (images.length !== 1) return
     const canvas = canvasRef.current
@@ -292,7 +386,6 @@ export default function PhotoFrameSite() {
         }
       `}</style>
 
-      {/* ローディングオーバーレイ */}
       {loading && (
         <div className="fixed inset-0 bg-[#FAFAF7]/85 backdrop-blur-sm flex flex-col items-center justify-center z-50">
           <div className="tiala-spin w-7 h-7 border-[3px] border-[#E3DFD6] border-t-[#201F1D] rounded-full animate-spin mb-4" />
@@ -302,7 +395,6 @@ export default function PhotoFrameSite() {
         </div>
       )}
 
-      {/* ヘッダー */}
       <header className="w-full max-w-5xl mb-10 sm:mb-14 text-center">
         <p className="tiala-mono text-[11px] tracking-[0.3em] text-[#A8402F] uppercase mb-3">
           TIALA · Frame Studio
@@ -323,7 +415,6 @@ export default function PhotoFrameSite() {
         ].join(' ')}
       >
         <div className="flex flex-col lg:flex-row">
-          {/* プレビュー（マット紙の上に置かれた印画紙、というイメージ） */}
           <div className="lg:w-[52%] p-6 sm:p-10 flex flex-col items-center border-b lg:border-b-0 lg:border-r tiala-hairline">
             <div className="w-full flex items-center justify-between mb-4">
               <p className="tiala-mono text-[10px] tracking-[0.25em] text-[#6B6862] uppercase">Preview</p>
@@ -362,7 +453,6 @@ export default function PhotoFrameSite() {
               )}
             </div>
 
-            {/* コンタクトシート（複数選択時のサムネイル一覧） */}
             {images.length > 0 && (
               <div className="w-full mt-6">
                 <div className="flex items-center justify-between mb-2">
@@ -394,7 +484,6 @@ export default function PhotoFrameSite() {
             )}
           </div>
 
-          {/* コントロールパネル */}
           <div className="lg:w-[48%] p-6 sm:p-10 flex flex-col gap-8">
             <div className="flex flex-wrap gap-3">
               <button
@@ -431,7 +520,6 @@ export default function PhotoFrameSite() {
               選択したら自動でダウンロード
             </label>
 
-            {/* 用途テンプレ（フレーム厚さ＋配置をまとめて適用） */}
             <div>
               <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B6862] uppercase mb-3">
                 テンプレ
@@ -463,7 +551,6 @@ export default function PhotoFrameSite() {
               </div>
             </div>
 
-            {/* 比率 */}
             <div>
               <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B6862] uppercase mb-3">比率</p>
               <div className="flex flex-wrap gap-2">
@@ -486,7 +573,6 @@ export default function PhotoFrameSite() {
               </div>
             </div>
 
-            {/* フレーム厚さ */}
             <div>
               <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B6862] uppercase mb-3">
                 フレーム厚さ <span className="text-[#A8402F]">{framePct}%</span>
@@ -519,7 +605,6 @@ export default function PhotoFrameSite() {
               />
             </div>
 
-            {/* 配置 */}
             <div>
               <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B6862] uppercase mb-3">配置</p>
               <div className="flex flex-wrap gap-2">
@@ -550,7 +635,6 @@ export default function PhotoFrameSite() {
               )}
             </div>
 
-            {/* 出力サイズ / フォーマット */}
             <div className="grid grid-cols-2 gap-6">
               <label className="text-xs text-[#6B6862]">
                 出力サイズ (px)
