@@ -11,28 +11,26 @@ const generateRandomFileName = (ext) => {
   return `tiala_${timestamp}_${random}.${ext}`
 }
 
-// ★ JPEGバイナリからEXIF（APP1セグメント）を抽出する
+// JPEGバイナリからEXIF（APP1セグメント）を抽出する
 const extractExifSegment = (arrayBuffer) => {
   const view = new DataView(arrayBuffer)
-  if (view.byteLength < 4 || view.getUint16(0, false) !== 0xffd8) return null // JPEGではない
+  if (view.byteLength < 4 || view.getUint16(0, false) !== 0xffd8) return null
 
   let offset = 2
   while (offset + 4 <= view.byteLength) {
     const marker = view.getUint16(offset, false)
-    if (marker === 0xffda || marker === 0xffd9) break // SOS または EOI に到達
+    if (marker === 0xffda || marker === 0xffd9) break
 
     const length = view.getUint16(offset + 2, false)
     if (offset + 2 + length > view.byteLength) break
 
-    // APP1 (0xFFE1) かつ "Exif\0\0" で始まるセグメントを探す
     if (
       marker === 0xffe1 &&
       length >= 8 &&
-      view.getUint32(offset + 4, false) === 0x45786966 && // "Exif"
+      view.getUint32(offset + 4, false) === 0x45786966 &&
       view.getUint16(offset + 8, false) === 0x0000
     ) {
       const segBytes = new Uint8Array(arrayBuffer.slice(offset, offset + 2 + length))
-      // Canvas描画後は画像が既に正立しているため、二重回転を防ぐ目的でOrientation(0x0112)を1に書き換える
       resetExifOrientation(segBytes)
       return segBytes
     }
@@ -41,16 +39,16 @@ const extractExifSegment = (arrayBuffer) => {
   return null
 }
 
-// ★ EXIF内のOrientationタグを 1（通常）にリセット
+// EXIF内のOrientationタグを 1（通常）にリセット
 const resetExifOrientation = (segBytes) => {
   try {
     const view = new DataView(segBytes.buffer, segBytes.byteOffset, segBytes.byteLength)
-    const tiffStart = 10 // marker(2) + length(2) + "Exif\0\0"(6)
+    const tiffStart = 10
     if (tiffStart + 8 > view.byteLength) return
 
     const byteOrder = view.getUint16(tiffStart, false)
-    const littleEndian = byteOrder === 0x4949 // "II"
-    if (!littleEndian && byteOrder !== 0x4d4d) return // "MM" 以外は無視
+    const littleEndian = byteOrder === 0x4949
+    if (!littleEndian && byteOrder !== 0x4d4d) return
 
     const ifdOffset = view.getUint32(tiffStart + 4, littleEndian)
     const dirStart = tiffStart + ifdOffset
@@ -62,7 +60,6 @@ const resetExifOrientation = (segBytes) => {
       if (entryOffset + 12 > view.byteLength) break
       const tag = view.getUint16(entryOffset, littleEndian)
       if (tag === 0x0112) {
-        // Orientation tag (SHORT = 3)
         view.setUint16(entryOffset + 8, 1, littleEndian)
         break
       }
@@ -72,14 +69,13 @@ const resetExifOrientation = (segBytes) => {
   }
 }
 
-// ★ 書き出したJPEGのBlobにEXIF（APP1）を先頭へ挿入する
+// 書き出したJPEGのBlobにEXIF（APP1）を先頭へ挿入する
 const insertExifIntoJpegBlob = async (blob, exifSegment) => {
   if (!exifSegment) return blob
   const outBuf = await blob.arrayBuffer()
   const outView = new DataView(outBuf)
   if (outView.byteLength < 2 || outView.getUint16(0, false) !== 0xffd8) return blob
 
-  // SOI(2バイト)の直後にAPP1(EXIF)を差し込み、残りを続ける
   const soi = outBuf.slice(0, 2)
   const rest = outBuf.slice(2)
   return new Blob([soi, exifSegment, rest], { type: 'image/jpeg' })
@@ -95,10 +91,10 @@ const FRAME_PRESETS = [
 
 const POSITION_PRESETS = [
   { label: '中央', x: 0, y: 0 },
-  { label: '上寄せ', x: 0, y: -100 },
-  { label: '下寄せ', x: 0, y: 100 },
-  { label: '左寄せ', x: -100, y: 0 },
-  { label: '右寄せ', x: 100, y: 0 },
+  { label: '上', x: 0, y: -100 },
+  { label: '下', x: 0, y: 100 },
+  { label: '左', x: -100, y: 0 },
+  { label: '右', x: 100, y: 0 },
 ]
 
 const USE_CASE_TEMPLATES = [
@@ -267,7 +263,6 @@ export default function PhotoFrameSite() {
     drawPreview()
   }, [drawPreview])
 
-  // ✅ 単体ダウンロード
   const downloadSingle = async (item) => {
     const blob = await drawToBlob(item)
     const ext = format === 'jpeg' ? 'jpg' : 'png'
@@ -279,7 +274,6 @@ export default function PhotoFrameSite() {
     URL.revokeObjectURL(url)
   }
 
-  // ✅ 複数 → ZIP（進捗つき）
   const downloadZip = async (imageList) => {
     setLoading(true)
     setProgress({ done: 0, total: imageList.length })
@@ -364,535 +358,455 @@ export default function PhotoFrameSite() {
   }
 
   const canDrag = images.length === 1
+  const exifCount = images.filter((i) => !!i.exifSegment).length
 
   return (
-    <div className="tiala-root min-h-screen flex flex-col items-center justify-between px-4 py-10 sm:px-8 sm:py-14">
+    <div
+      className="wb-root min-h-screen lg:h-screen flex flex-col bg-[#0B0B0D] text-[#E4E4E7] overflow-x-hidden lg:overflow-hidden"
+      onDrop={onDrop}
+      onDragOver={(e) => e.preventDefault()}
+      onDragEnter={() => setDragging(true)}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragging(false)
+      }}
+    >
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap');
-
-        .tiala-root {
-          background-color: #F4F2EE;
-          background-image: radial-gradient(rgba(28, 27, 25, 0.035) 1px, transparent 1px);
-          background-size: 24px 24px;
-          color: #1C1B19;
-          font-family: 'Zen Kaku Gothic New', sans-serif;
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600&display=swap');
+        .wb-root {
+          font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+          -webkit-font-smoothing: antialiased;
         }
-        .tiala-display {
-          font-family: 'Cormorant Garamond', serif;
+        .wb-grid-bg {
+          background-color: #0E0E11;
+          background-image:
+            linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+          background-size: 28px 28px;
         }
-        .tiala-mono {
-          font-family: 'JetBrains Mono', monospace;
-          letter-spacing: 0.04em;
-        }
-        .tiala-card {
-          background: rgba(255, 255, 255, 0.86);
-          backdrop-filter: blur(12px);
-          border: 1px solid rgba(28, 27, 25, 0.08);
-          box-shadow: 0 24px 60px -28px rgba(28, 27, 25, 0.14), 0 4px 16px -6px rgba(28, 27, 25, 0.05);
-        }
-        .tiala-mat {
-          background: #EAE7E0;
-          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
-        }
-        .tiala-paper {
-          background: #FFFFFF;
-          box-shadow: 0 18px 40px -16px rgba(28, 27, 25, 0.22), 0 2px 6px rgba(28, 27, 25, 0.06);
-          transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
-        }
-        .tiala-corner {
-          position: absolute;
-          width: 12px;
-          height: 12px;
-          border-color: #9C3D2F;
-          opacity: 0.55;
-          pointer-events: none;
-        }
-        .tiala-corner.tl { top: -8px; left: -8px; border-top: 1px solid; border-left: 1px solid; }
-        .tiala-corner.tr { top: -8px; right: -8px; border-top: 1px solid; border-right: 1px solid; }
-        .tiala-corner.bl { bottom: -8px; left: -8px; border-bottom: 1px solid; border-left: 1px solid; }
-        .tiala-corner.br { bottom: -8px; right: -8px; border-bottom: 1px solid; border-right: 1px solid; }
-
-        .tiala-btn {
-          transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
-        }
-        .tiala-canvas-wrap:active {
-          cursor: grabbing;
-        }
-
-        /* カスタムレンジスライダー */
-        .tiala-range {
+        .wb-slider {
           -webkit-appearance: none;
           appearance: none;
           width: 100%;
-          height: 2px;
-          background: #D9D5CC;
+          height: 4px;
           border-radius: 999px;
+          background: #27272A;
           outline: none;
         }
-        .tiala-range::-webkit-slider-thumb {
+        .wb-slider::-webkit-slider-thumb {
           -webkit-appearance: none;
           appearance: none;
           width: 14px;
           height: 14px;
           border-radius: 999px;
-          background: #1C1B19;
-          border: 2px solid #FFFFFF;
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+          background: #FFFFFF;
+          border: 2px solid #3B82F6;
+          box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.4);
           cursor: pointer;
-          transition: transform 0.15s ease, background-color 0.15s ease;
+          transition: transform 0.12s ease;
         }
-        .tiala-range::-webkit-slider-thumb:hover {
-          transform: scale(1.18);
-          background: #9C3D2F;
-        }
-        .tiala-range::-moz-range-thumb {
+        .wb-slider::-webkit-slider-thumb:hover { transform: scale(1.15); }
+        .wb-slider::-moz-range-thumb {
           width: 14px;
           height: 14px;
           border-radius: 999px;
-          background: #1C1B19;
-          border: 2px solid #FFFFFF;
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+          background: #FFFFFF;
+          border: 2px solid #3B82F6;
           cursor: pointer;
-          transition: transform 0.15s ease, background-color 0.15s ease;
         }
-        .tiala-range::-moz-range-thumb:hover {
-          transform: scale(1.18);
-          background: #9C3D2F;
-        }
-
-        /* スクロールバー控えめ化 */
-        .tiala-scroll::-webkit-scrollbar { height: 4px; width: 4px; }
-        .tiala-scroll::-webkit-scrollbar-thumb { background: #D1CCC2; border-radius: 999px; }
-
-        @media (prefers-reduced-motion: reduce) {
-          .tiala-btn, .tiala-paper, .tiala-spin { transition: none !important; animation: none !important; }
-        }
+        .wb-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+        .wb-scroll::-webkit-scrollbar-thumb { background: #3F3F46; border-radius: 999px; }
+        .wb-scroll::-webkit-scrollbar-track { background: transparent; }
       `}</style>
+
+      {/* 非表示ファイル入力 */}
+      <input
+        id="fileInput"
+        type="file"
+        accept="image/*"
+        multiple
+        onClick={(e) => (e.target.value = null)}
+        className="hidden"
+        onChange={(e) => handleFiles(e.target.files)}
+      />
 
       {/* ローディングオーバーレイ */}
       {loading && (
-        <div className="fixed inset-0 bg-[#F4F2EE]/85 backdrop-blur-md flex flex-col items-center justify-center z-50">
-          <div className="tiala-spin w-8 h-8 border-[1.5px] border-[#D9D5CC] border-t-[#1C1B19] rounded-full animate-spin mb-5" />
-          <p className="tiala-display italic text-xl text-[#1C1B19] tracking-wide mb-1">
-            Preparing your print
-          </p>
-          <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#78736A] uppercase">
-            {progress.total > 1 ? `Archiving … ${progress.done} / ${progress.total}` : 'Exporting …'}
-          </p>
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center">
+          <div className="bg-[#18181B] border border-[#27272A] rounded-xl px-8 py-6 flex flex-col items-center gap-3 shadow-2xl">
+            <div className="w-7 h-7 rounded-full border-2 border-[#3F3F46] border-t-[#3B82F6] animate-spin" />
+            <p className="text-sm font-medium text-white">
+              {progress.total > 1 ? `ZIPを作成中… ${progress.done} / ${progress.total}` : '書き出し中…'}
+            </p>
+          </div>
         </div>
       )}
 
-      <div className="w-full max-w-[1080px] flex flex-col items-center">
-        {/* ヘッダー */}
-        <header className="w-full flex flex-col items-center text-center mb-9 sm:mb-12">
-          <div className="flex items-center gap-3 mb-2">
-            <span className="h-px w-6 bg-[#9C3D2F]/45" />
-            <span className="tiala-mono text-[10px] tracking-[0.34em] text-[#9C3D2F] uppercase">
-              Frame Studio
-            </span>
-            <span className="h-px w-6 bg-[#9C3D2F]/45" />
+      {/* ドラッグオーバー時の全画面ガイド */}
+      {dragging && (
+        <div className="fixed inset-0 z-40 bg-[#3B82F6]/15 backdrop-blur-[2px] border-2 border-dashed border-[#3B82F6] pointer-events-none flex items-center justify-center">
+          <div className="bg-[#18181B]/95 border border-[#3B82F6]/60 px-8 py-5 rounded-2xl shadow-2xl">
+            <p className="text-base font-semibold text-white">ここにドロップして画像を読み込む</p>
           </div>
-          <h1 className="tiala-display text-4xl sm:text-5xl font-medium tracking-[0.04em] text-[#1C1B19] leading-none">
-            TIALA
-          </h1>
-          <p className="text-[12px] text-[#78736A] mt-3 tracking-wide">
-            ドラッグ＆ドロップ、ファイル選択、または <span className="tiala-mono text-[11px] px-1.5 py-0.5 rounded bg-black/[0.04] text-[#1C1B19]">Ctrl+V</span> で画像を配置
-          </p>
-        </header>
+        </div>
+      )}
 
-        {/* メインカード */}
-        <main
-          onDrop={onDrop}
-          onDragOver={(e) => e.preventDefault()}
-          onDragEnter={() => setDragging(true)}
-          onDragLeave={() => setDragging(false)}
-          className={[
-            'tiala-card w-full rounded-[6px] overflow-hidden transition-all duration-200',
-            dragging ? 'ring-2 ring-[#9C3D2F]/60 scale-[1.005]' : '',
-          ].join(' ')}
-        >
-          <div className="flex flex-col lg:flex-row">
-            {/* 左：プレビューステージ（暗室／ギャラリーのマット台） */}
-            <section className="tiala-mat lg:w-[54%] p-7 sm:p-12 flex flex-col justify-between relative">
-              <div className="w-full flex items-center justify-between mb-6">
-                <div className="flex items-center gap-2">
-                  <span className={`w-1.5 h-1.5 rounded-full ${images.length > 0 ? 'bg-[#9C3D2F]' : 'bg-[#BDB7AC]'}`} />
-                  <p className="tiala-mono text-[10px] tracking-[0.26em] text-[#6B665E] uppercase">
-                    Preview
-                  </p>
-                </div>
-                {canDrag ? (
-                  <p className="tiala-mono text-[10px] tracking-[0.08em] text-[#9C3D2F]">
-                    {isPositioning ? 'Adjusting position…' : 'Drag image to align'}
-                  </p>
-                ) : (
-                  <p className="tiala-mono text-[10px] tracking-[0.14em] text-[#8E8980] uppercase">
-                    {ratio.label} · {framePct}%
-                  </p>
-                )}
-              </div>
+      {/* トップバー */}
+      <header className="h-14 shrink-0 px-4 sm:px-6 border-b border-[#27272A] bg-[#131316] flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-[#3B82F6] flex items-center justify-center shrink-0">
+            <div className="w-3.5 h-3.5 border-2 border-white rounded-[2px]" />
+          </div>
+          <div className="flex items-baseline gap-2 truncate">
+            <span className="text-sm font-semibold tracking-tight text-white">TIALA Frame</span>
+            <span className="hidden sm:inline text-[11px] text-[#71717A]">Studio</span>
+          </div>
+          {images.length > 0 && (
+            <span className="hidden md:inline-flex items-center gap-1.5 ml-2 px-2 py-0.5 rounded-md bg-[#27272A] text-[11px] text-[#A1A1AA]">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              {format === 'jpeg' ? `EXIF保持 (${exifCount}/${images.length})` : 'PNG出力'}
+            </span>
+          )}
+        </div>
 
-              <div className="flex-1 flex items-center justify-center py-4 sm:py-8">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <label className="hidden sm:flex items-center gap-2 text-xs text-[#A1A1AA] cursor-pointer select-none pr-2 border-r border-[#27272A]">
+            <input
+              type="checkbox"
+              checked={autoDownload}
+              onChange={(e) => setAutoDownload(e.target.checked)}
+              className="accent-[#3B82F6] w-3.5 h-3.5 rounded"
+            />
+            自動DL
+          </label>
+
+          <button
+            type="button"
+            onClick={() => document.getElementById('fileInput').click()}
+            className="h-9 px-3.5 rounded-lg bg-[#27272A] hover:bg-[#3F3F46] text-xs font-medium text-white transition"
+          >
+            + 画像を追加
+          </button>
+
+          <button
+            type="button"
+            onClick={runDownload}
+            disabled={images.length === 0 || loading}
+            className="h-9 px-4 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-white transition flex items-center gap-2"
+          >
+            <span>書き出し</span>
+            {images.length > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px] leading-none">
+                {images.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* メイン領域：左＝作業台キャンバス ／ 右＝インスペクタパネル */}
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0">
+        {/* 左：プレビュー作業台 */}
+        <main className="wb-grid-bg flex-1 flex flex-col min-w-0 min-h-[420px] lg:min-h-0">
+          {/* キャンバス中央エリア */}
+          <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-10 relative overflow-hidden">
+            {images.length === 1 ? (
+              <>
                 <div
-                  className={[
-                    'tiala-canvas-wrap tiala-paper relative w-full max-w-[400px] flex items-center justify-center',
-                    dragging ? 'ring-1 ring-[#9C3D2F]/40' : '',
-                  ].join(' ')}
+                  className="relative w-full max-w-[520px] max-h-full flex items-center justify-center shadow-[0_24px_70px_rgba(0,0,0,0.65)] ring-1 ring-white/10"
                   style={{ aspectRatio: `${ratio.w} / ${ratio.h}` }}
                 >
-                  <div className="tiala-corner tl" />
-                  <div className="tiala-corner tr" />
-                  <div className="tiala-corner bl" />
-                  <div className="tiala-corner br" />
-
-                  {images.length === 1 ? (
-                    <canvas
-                      ref={canvasRef}
-                      onPointerDown={onPreviewPointerDown}
-                      onPointerMove={onPreviewPointerMove}
-                      onPointerUp={onPreviewPointerUp}
-                      onPointerCancel={onPreviewPointerUp}
-                      className="w-full h-full object-contain touch-none"
-                      style={{ cursor: canDrag ? 'grab' : 'default' }}
-                    />
-                  ) : images.length > 1 ? (
-                    <div className="text-center px-8">
-                      <p className="tiala-display italic text-2xl text-[#1C1B19] mb-1">
-                        {images.length} prints
-                      </p>
-                      <p className="text-[11px] text-[#8E8980]">
-                        複数枚を選択中 — 個別プレビューは省略されます
-                      </p>
-                    </div>
-                  ) : (
-                    <div
-                      onClick={() => document.getElementById('fileInput').click()}
-                      className="w-full h-full flex flex-col items-center justify-center cursor-pointer group p-6 text-center"
-                    >
-                      <div className="w-10 h-10 rounded-full border border-[#D4CFC5] flex items-center justify-center mb-4 text-[#8E8980] group-hover:border-[#1C1B19] group-hover:text-[#1C1B19] transition-colors">
-                        <span className="text-lg font-light leading-none">+</span>
-                      </div>
-                      <p className="tiala-display italic text-xl text-[#4B4843] group-hover:text-[#1C1B19] transition-colors">
-                        Drop photographs here
-                      </p>
-                      <p className="tiala-mono text-[10px] tracking-[0.14em] text-[#9A958C] mt-1.5 uppercase">
-                        JPEG / PNG · EXIF preserved
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* コンタクトシート（選択中のサムネイル一覧） */}
-              <div className="w-full mt-6 min-h-[40px]">
-                {images.length > 0 ? (
-                  <div>
-                    <div className="flex items-center justify-between mb-2.5">
-                      <p className="tiala-mono text-[10px] tracking-[0.2em] text-[#6B665E] uppercase">
-                        Contact Sheet — {images.length}
-                      </p>
-                      <button
-                        onClick={clearAll}
-                        className="text-[11px] text-[#78736A] hover:text-[#9C3D2F] transition-colors underline underline-offset-4 decoration-[#D4CFC5] hover:decoration-[#9C3D2F]"
-                      >
-                        すべて消去
-                      </button>
-                    </div>
-                    <div className="tiala-scroll grid grid-cols-5 sm:grid-cols-6 gap-2.5 max-h-36 overflow-y-auto pr-1">
-                      {images.map((it) => (
-                        <div
-                          key={it.id}
-                          className="relative group aspect-square bg-white p-[3px] shadow-sm overflow-hidden"
-                        >
-                          <img src={it.url} alt="" className="w-full h-full object-cover" />
-                          <button
-                            onClick={() => removeImage(it.id)}
-                            aria-label="この画像を削除"
-                            className="absolute inset-0 bg-[#1C1B19]/0 group-hover:bg-[#1C1B19]/55 text-white text-[11px] opacity-0 group-hover:opacity-100 transition flex items-center justify-center focus:opacity-100 focus:bg-[#1C1B19]/55"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between text-[10px] tiala-mono text-[#9A958C] uppercase tracking-[0.16em] pt-2 border-t border-black/[0.06]">
-                    <span>Ready</span>
-                    <span>EXIF Auto-Keep</span>
-                  </div>
-                )}
-              </div>
-            </section>
-
-            {/* 右：コントロールパネル */}
-            <section className="lg:w-[46%] p-7 sm:p-10 lg:p-11 flex flex-col gap-7 bg-white/90">
-              {/* アクション */}
-              <div className="flex flex-col gap-3">
-                <div className="flex gap-2.5">
-                  <button
-                    onClick={() => document.getElementById('fileInput').click()}
-                    className="tiala-btn flex-1 bg-[#1C1B19] text-[#FAFAF7] text-[12px] font-medium tracking-wider py-3 px-4 rounded-[4px] hover:bg-[#32302C] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9C3D2F] focus-visible:ring-offset-2"
-                  >
-                    ファイルを選ぶ
-                  </button>
-                  <input
-                    id="fileInput"
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    onClick={(e) => (e.target.value = null)}
-                    style={{ display: 'none' }}
-                    onChange={(e) => handleFiles(e.target.files)}
+                  <canvas
+                    ref={canvasRef}
+                    onPointerDown={onPreviewPointerDown}
+                    onPointerMove={onPreviewPointerMove}
+                    onPointerUp={onPreviewPointerUp}
+                    onPointerCancel={onPreviewPointerUp}
+                    className="w-full h-full object-contain touch-none bg-white"
+                    style={{ cursor: isPositioning ? 'grabbing' : canDrag ? 'grab' : 'default' }}
                   />
-                  <button
-                    onClick={runDownload}
-                    disabled={images.length === 0 || loading}
-                    className="tiala-btn flex-1 text-[12px] font-medium tracking-wider py-3 px-4 rounded-[4px] border border-[#1C1B19]/15 bg-white text-[#1C1B19] hover:border-[#1C1B19] hover:bg-[#F7F5F0] disabled:opacity-35 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9C3D2F] focus-visible:ring-offset-2"
-                  >
-                    ダウンロード
-                  </button>
                 </div>
-
-                <label className="inline-flex items-center gap-2 text-[11px] text-[#78736A] cursor-pointer select-none w-fit">
-                  <input
-                    type="checkbox"
-                    checked={autoDownload}
-                    onChange={(e) => setAutoDownload(e.target.checked)}
-                    className="accent-[#1C1B19] w-3.5 h-3.5 rounded"
-                  />
-                  選択したら自動でダウンロード
-                </label>
-              </div>
-
-              <div className="h-px bg-[#ECE8E0]" />
-
-              {/* テンプレ */}
-              <div>
-                <p className="tiala-mono text-[10px] tracking-[0.22em] text-[#8E8980] uppercase mb-2.5">
-                  Preset Template
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {USE_CASE_TEMPLATES.map((t) => {
-                    const active = framePct === t.framePct && offsetX === t.offsetX && offsetY === t.offsetY
-                    return (
-                      <button
-                        key={t.label}
-                        type="button"
-                        onClick={() => {
-                          setFramePct(t.framePct)
-                          setOffsetX(t.offsetX)
-                          setOffsetY(t.offsetY)
-                        }}
-                        aria-pressed={active}
-                        className={[
-                          'tiala-btn px-4 py-1.5 rounded-full text-[11px] border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9C3D2F] focus-visible:ring-offset-1',
-                          active
-                            ? 'bg-[#9C3D2F] text-white border-[#9C3D2F]'
-                            : 'bg-[#F8F6F2] hover:bg-[#EFECE6] border-transparent text-[#3D3A35]',
-                        ].join(' ')}
-                      >
-                        {t.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* 比率 */}
-              <div>
-                <p className="tiala-mono text-[10px] tracking-[0.22em] text-[#8E8980] uppercase mb-2.5">
-                  Aspect Ratio
-                </p>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {RATIO_PRESETS.map((r) => {
-                    const active = ratio.label === r.label
-                    return (
-                      <button
-                        key={r.label}
-                        type="button"
-                        onClick={() => setRatio(r)}
-                        aria-pressed={active}
-                        className={[
-                          'tiala-btn py-2 rounded-[4px] tiala-mono text-[11px] border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9C3D2F] focus-visible:ring-offset-1',
-                          active
-                            ? 'bg-[#1C1B19] text-[#FAFAF7] border-[#1C1B19]'
-                            : 'bg-white hover:bg-[#F7F5F0] border-[#E6E2DA] text-[#3D3A35]',
-                        ].join(' ')}
-                      >
-                        {r.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* フレーム厚さ */}
-              <div>
-                <div className="flex items-center justify-between mb-2.5">
-                  <p className="tiala-mono text-[10px] tracking-[0.22em] text-[#8E8980] uppercase">
-                    Mat Width
-                  </p>
-                  <span className="tiala-mono text-[11px] font-medium text-[#9C3D2F]">
-                    {framePct}%
+                <div className="mt-4 flex items-center gap-3 text-[11px] text-[#71717A]">
+                  <span>{ratio.label}</span>
+                  <span>•</span>
+                  <span>余白 {framePct}%</span>
+                  <span>•</span>
+                  <span className={isPositioning ? 'text-[#60A5FA]' : ''}>
+                    {isPositioning ? '位置を調整中…' : '画像をドラッグで位置調整'}
                   </span>
                 </div>
-                <div className="grid grid-cols-5 gap-1.5 mb-4">
-                  {FRAME_PRESETS.map((p) => {
-                    const active = framePct === p.pct
-                    return (
-                      <button
-                        key={p.label}
-                        type="button"
-                        onClick={() => setFramePct(p.pct)}
-                        aria-pressed={active}
-                        className={[
-                          'tiala-btn py-1.5 rounded-[4px] text-[11px] border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9C3D2F] focus-visible:ring-offset-1',
-                          active
-                            ? 'bg-[#1C1B19] text-[#FAFAF7] border-[#1C1B19]'
-                            : 'bg-white hover:bg-[#F7F5F0] border-[#E6E2DA] text-[#3D3A35]',
-                        ].join(' ')}
-                      >
-                        {p.label}
-                      </button>
-                    )
-                  })}
+              </>
+            ) : images.length > 1 ? (
+              <div className="bg-[#18181B]/90 border border-[#27272A] rounded-2xl px-8 py-10 text-center max-w-sm shadow-xl">
+                <p className="text-3xl font-bold text-white mb-1">{images.length} 枚</p>
+                <p className="text-xs text-[#A1A1AA] leading-relaxed">
+                  一括モードで選択中です。<br />右の設定がすべての画像に適用され、ZIPで書き出されます。
+                </p>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => document.getElementById('fileInput').click()}
+                className="group w-full max-w-md aspect-[4/3] rounded-2xl border border-dashed border-[#3F3F46] hover:border-[#3B82F6] bg-[#18181B]/50 hover:bg-[#18181B]/80 transition flex flex-col items-center justify-center p-8 text-center"
+              >
+                <div className="w-12 h-12 rounded-xl bg-[#27272A] group-hover:bg-[#3B82F6]/20 flex items-center justify-center mb-4 transition">
+                  <span className="text-2xl font-light text-[#A1A1AA] group-hover:text-[#60A5FA]">+</span>
+                </div>
+                <p className="text-sm font-medium text-white mb-1">
+                  画像をドロップ、またはクリックして選択
+                </p>
+                <p className="text-xs text-[#71717A]">
+                  Ctrl+V (⌘V) の貼り付けにも対応 • JPEG / PNG
+                </p>
+              </button>
+            )}
+          </div>
+
+          {/* 下部フィルムストリップ */}
+          {images.length > 0 && (
+            <div className="shrink-0 h-24 px-4 sm:px-6 border-t border-[#27272A] bg-[#131316]/90 flex items-center gap-3">
+              <div className="wb-scroll flex-1 flex items-center gap-2.5 overflow-x-auto py-2">
+                {images.map((it) => (
+                  <div
+                    key={it.id}
+                    className="relative group shrink-0 w-14 h-14 rounded-lg overflow-hidden border border-[#27272A] bg-[#09090B]"
+                  >
+                    <img src={it.url} alt="" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => removeImage(it.id)}
+                      aria-label="この画像を削除"
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white text-[10px] opacity-0 group-hover:opacity-100 focus:opacity-100 transition flex items-center justify-center hover:bg-red-500"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={clearAll}
+                className="shrink-0 text-[11px] font-medium text-[#A1A1AA] hover:text-red-400 px-3 py-1.5 rounded-lg border border-[#27272A] hover:border-red-400/40 transition"
+              >
+                全消去
+              </button>
+            </div>
+          )}
+        </main>
+
+        {/* 右：インスペクタパネル */}
+        <aside className="wb-scroll w-full lg:w-[320px] xl:w-[340px] shrink-0 bg-[#131316] border-t lg:border-t-0 lg:border-l border-[#27272A] overflow-y-auto p-5 flex flex-col gap-6">
+          {/* モバイル用自動DL */}
+          <label className="sm:hidden flex items-center justify-between text-xs text-[#A1A1AA] bg-[#18181B] px-3 py-2.5 rounded-lg border border-[#27272A]">
+            <span>選択したら自動でダウンロード</span>
+            <input
+              type="checkbox"
+              checked={autoDownload}
+              onChange={(e) => setAutoDownload(e.target.checked)}
+              className="accent-[#3B82F6] w-4 h-4"
+            />
+          </label>
+
+          {/* テンプレ */}
+          <section>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#71717A] mb-2.5">
+              テンプレ
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {USE_CASE_TEMPLATES.map((t) => {
+                const active = framePct === t.framePct && offsetX === t.offsetX && offsetY === t.offsetY
+                return (
+                  <button
+                    key={t.label}
+                    type="button"
+                    onClick={() => {
+                      setFramePct(t.framePct)
+                      setOffsetX(t.offsetX)
+                      setOffsetY(t.offsetY)
+                    }}
+                    className={[
+                      'px-3 py-1.5 rounded-lg text-xs font-medium transition border',
+                      active
+                        ? 'bg-[#3B82F6]/15 border-[#3B82F6] text-[#60A5FA]'
+                        : 'bg-[#18181B] border-[#27272A] text-[#D4D4D8] hover:border-[#3F3F46]',
+                    ].join(' ')}
+                  >
+                    {t.label}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* 比率 */}
+          <section>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#71717A] mb-2.5">
+              アスペクト比
+            </h2>
+            <div className="grid grid-cols-5 gap-1.5">
+              {RATIO_PRESETS.map((r) => {
+                const active = ratio.label === r.label
+                return (
+                  <button
+                    key={r.label}
+                    type="button"
+                    onClick={() => setRatio(r)}
+                    className={[
+                      'py-2 rounded-lg text-[11px] font-medium transition border',
+                      active
+                        ? 'bg-white text-[#09090B] border-white'
+                        : 'bg-[#18181B] border-[#27272A] text-[#A1A1AA] hover:text-white hover:border-[#3F3F46]',
+                    ].join(' ')}
+                  >
+                    {r.label}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* フレーム厚さ */}
+          <section>
+            <div className="flex items-center justify-between mb-2.5">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#71717A]">
+                フレーム厚さ
+              </h2>
+              <span className="text-xs font-semibold text-white tabular-nums">{framePct}%</span>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5 mb-3">
+              {FRAME_PRESETS.map((p) => {
+                const active = framePct === p.pct
+                return (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => setFramePct(p.pct)}
+                    className={[
+                      'py-1.5 rounded-lg text-[11px] font-medium transition border',
+                      active
+                        ? 'bg-white text-[#09090B] border-white'
+                        : 'bg-[#18181B] border-[#27272A] text-[#A1A1AA] hover:text-white hover:border-[#3F3F46]',
+                    ].join(' ')}
+                  >
+                    {p.label}
+                  </button>
+                )
+              })}
+            </div>
+            <input
+              type="range"
+              min="2"
+              max="20"
+              value={framePct}
+              onChange={(e) => setFramePct(Number(e.target.value))}
+              className="wb-slider"
+            />
+          </section>
+
+          {/* 配置 */}
+          <section>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#71717A] mb-2.5">
+              画像の配置
+            </h2>
+            <div className="grid grid-cols-5 gap-1.5">
+              {POSITION_PRESETS.map((p) => {
+                const active = offsetX === p.x && offsetY === p.y
+                return (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => {
+                      setOffsetX(p.x)
+                      setOffsetY(p.y)
+                    }}
+                    className={[
+                      'py-1.5 rounded-lg text-[11px] font-medium transition border',
+                      active
+                        ? 'bg-white text-[#09090B] border-white'
+                        : 'bg-[#18181B] border-[#27272A] text-[#A1A1AA] hover:text-white hover:border-[#3F3F46]',
+                    ].join(' ')}
+                  >
+                    {p.label}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          <div className="h-px bg-[#27272A]" />
+
+          {/* 書き出し設定 */}
+          <section className="flex flex-col gap-4">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#71717A]">
+              書き出し設定
+            </h2>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[11px] text-[#A1A1AA]">長辺サイズ</span>
+                <select
+                  value={outputSize}
+                  onChange={(e) => setOutputSize(Number(e.target.value))}
+                  className="h-9 px-2.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-[#3B82F6]"
+                >
+                  <option value={1200}>1200 px</option>
+                  <option value={1600}>1600 px</option>
+                  <option value={2000}>2000 px</option>
+                  <option value={3000}>3000 px</option>
+                </select>
+              </label>
+
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] text-[#A1A1AA]">フォーマット</span>
+                <div className="h-9 p-0.5 rounded-lg bg-[#18181B] border border-[#27272A] grid grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormat('jpeg')}
+                    className={[
+                      'rounded-md text-[11px] font-medium transition',
+                      format === 'jpeg' ? 'bg-[#3B82F6] text-white' : 'text-[#A1A1AA] hover:text-white',
+                    ].join(' ')}
+                  >
+                    JPEG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormat('png')}
+                    className={[
+                      'rounded-md text-[11px] font-medium transition',
+                      format === 'png' ? 'bg-[#3B82F6] text-white' : 'text-[#A1A1AA] hover:text-white',
+                    ].join(' ')}
+                  >
+                    PNG
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {format === 'jpeg' && (
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[11px] text-[#A1A1AA]">JPEG 画質</span>
+                  <span className="text-xs font-semibold text-white tabular-nums">
+                    {Math.round(quality * 100)}%
+                  </span>
                 </div>
                 <input
                   type="range"
-                  min="2"
-                  max="20"
-                  value={framePct}
-                  onChange={(e) => setFramePct(Number(e.target.value))}
-                  className="tiala-range"
+                  min="0.5"
+                  max="1"
+                  step="0.01"
+                  value={quality}
+                  onChange={(e) => setQuality(Number(e.target.value))}
+                  className="wb-slider"
                 />
               </div>
+            )}
+          </section>
 
-              {/* 配置 */}
-              <div>
-                <p className="tiala-mono text-[10px] tracking-[0.22em] text-[#8E8980] uppercase mb-2.5">
-                  Alignment
-                </p>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {POSITION_PRESETS.map((p) => {
-                    const active = offsetX === p.x && offsetY === p.y
-                    return (
-                      <button
-                        key={p.label}
-                        type="button"
-                        onClick={() => {
-                          setOffsetX(p.x)
-                          setOffsetY(p.y)
-                        }}
-                        aria-pressed={active}
-                        className={[
-                          'tiala-btn py-1.5 rounded-[4px] text-[11px] border focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9C3D2F] focus-visible:ring-offset-1',
-                          active
-                            ? 'bg-[#1C1B19] text-[#FAFAF7] border-[#1C1B19]'
-                            : 'bg-white hover:bg-[#F7F5F0] border-[#E6E2DA] text-[#3D3A35]',
-                        ].join(' ')}
-                      >
-                        {p.label}
-                      </button>
-                    )
-                  })}
-                </div>
-                {canDrag && (
-                  <p className="text-[11px] text-[#9A958C] mt-2">
-                    プレビュー上の画像を直接ドラッグしても微調整できます
-                  </p>
-                )}
-              </div>
-
-              <div className="h-px bg-[#ECE8E0]" />
-
-              {/* 出力サイズ / フォーマット */}
-              <div className="grid grid-cols-2 gap-4">
-                <label className="flex flex-col gap-2">
-                  <span className="tiala-mono text-[10px] tracking-[0.22em] text-[#8E8980] uppercase">
-                    Long Edge (px)
-                  </span>
-                  <select
-                    value={outputSize}
-                    onChange={(e) => setOutputSize(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-[#E6E2DA] rounded-[4px] bg-white text-[#1C1B19] tiala-mono text-[12px] focus:outline-none focus:border-[#1C1B19]"
-                  >
-                    <option value={1200}>1200 px</option>
-                    <option value={1600}>1600 px</option>
-                    <option value={2000}>2000 px</option>
-                    <option value={3000}>3000 px</option>
-                  </select>
-                </label>
-
-                <div className="flex flex-col gap-2">
-                  <span className="tiala-mono text-[10px] tracking-[0.22em] text-[#8E8980] uppercase">
-                    Format
-                  </span>
-                  <div className="grid grid-cols-2 p-0.5 rounded-[4px] bg-[#F1EEE8] border border-[#E6E2DA]">
-                    <button
-                      type="button"
-                      onClick={() => setFormat('jpeg')}
-                      className={[
-                        'tiala-btn py-1.5 rounded-[3px] tiala-mono text-[11px]',
-                        format === 'jpeg'
-                          ? 'bg-white text-[#1C1B19] shadow-sm font-medium'
-                          : 'text-[#78736A] hover:text-[#1C1B19]',
-                      ].join(' ')}
-                    >
-                      JPEG
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFormat('png')}
-                      className={[
-                        'tiala-btn py-1.5 rounded-[3px] tiala-mono text-[11px]',
-                        format === 'png'
-                          ? 'bg-white text-[#1C1B19] shadow-sm font-medium'
-                          : 'text-[#78736A] hover:text-[#1C1B19]',
-                      ].join(' ')}
-                    >
-                      PNG
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* JPEG画質 */}
-              {format === 'jpeg' && (
-                <div>
-                  <div className="flex items-center justify-between mb-2.5">
-                    <p className="tiala-mono text-[10px] tracking-[0.22em] text-[#8E8980] uppercase">
-                      JPEG Quality
-                    </p>
-                    <span className="tiala-mono text-[11px] font-medium text-[#9C3D2F]">
-                      {Math.round(quality * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.5"
-                    max="1"
-                    step="0.01"
-                    value={quality}
-                    onChange={(e) => setQuality(Number(e.target.value))}
-                    className="tiala-range"
-                  />
-                  <div className="flex justify-between tiala-mono text-[9px] tracking-[0.14em] text-[#A29D94] uppercase mt-2">
-                    <span>Compact</span>
-                    <span>Best</span>
-                  </div>
-                </div>
-              )}
-            </section>
-          </div>
-        </main>
-
-        {/* フッター */}
-        <footer className="mt-9 flex items-center gap-3 tiala-mono text-[10px] tracking-[0.24em] text-[#9A958C] uppercase">
-          <span>© 2025 TIALA</span>
-          <span className="w-1 h-1 rounded-full bg-[#C9C3B8]" />
-          <span>Frame Studio</span>
-        </footer>
+          <p className="mt-auto pt-4 text-[10px] text-[#52525B] text-center">
+            © 2025 TIALA Frame Studio
+          </p>
+        </aside>
       </div>
     </div>
   )
