@@ -362,7 +362,7 @@ export default function PhotoFrameSite() {
 
   return (
     <div
-      className="wb-root min-h-screen lg:h-screen flex flex-col bg-[#0B0B0D] text-[#E4E4E7] overflow-x-hidden lg:overflow-hidden"
+      className="wb-root min-h-screen lg:h-screen flex flex-col bg-[#F6F7F8] text-[#1E293B] overflow-x-hidden lg:overflow-hidden"
       onDrop={onDrop}
       onDragOver={(e) => e.preventDefault()}
       onDragEnter={() => setDragging(true)}
@@ -376,12 +376,10 @@ export default function PhotoFrameSite() {
           font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
           -webkit-font-smoothing: antialiased;
         }
-        .wb-grid-bg {
-          background-color: #0E0E11;
-          background-image:
-            linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-          background-size: 28px 28px;
+        .wb-stage-bg {
+          background-color: #EEF1F3;
+          background-image: radial-gradient(rgba(30, 41, 59, 0.08) 1px, transparent 1px);
+          background-size: 22px 22px;
         }
         .wb-slider {
           -webkit-appearance: none;
@@ -389,32 +387,32 @@ export default function PhotoFrameSite() {
           width: 100%;
           height: 4px;
           border-radius: 999px;
-          background: #27272A;
+          background: #DCE2E7;
           outline: none;
         }
         .wb-slider::-webkit-slider-thumb {
           -webkit-appearance: none;
           appearance: none;
-          width: 14px;
-          height: 14px;
+          width: 15px;
+          height: 15px;
           border-radius: 999px;
           background: #FFFFFF;
-          border: 2px solid #3B82F6;
-          box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.4);
+          border: 2px solid #1D4E56;
+          box-shadow: 0 1px 4px rgba(15, 23, 42, 0.18);
           cursor: pointer;
           transition: transform 0.12s ease;
         }
         .wb-slider::-webkit-slider-thumb:hover { transform: scale(1.15); }
         .wb-slider::-moz-range-thumb {
-          width: 14px;
-          height: 14px;
+          width: 15px;
+          height: 15px;
           border-radius: 999px;
           background: #FFFFFF;
-          border: 2px solid #3B82F6;
+          border: 2px solid #1D4E56;
           cursor: pointer;
         }
         .wb-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
-        .wb-scroll::-webkit-scrollbar-thumb { background: #3F3F46; border-radius: 999px; }
+        .wb-scroll::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
         .wb-scroll::-webkit-scrollbar-track { background: transparent; }
       `}</style>
 
@@ -431,10 +429,10 @@ export default function PhotoFrameSite() {
 
       {/* ローディングオーバーレイ */}
       {loading && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center">
-          <div className="bg-[#18181B] border border-[#27272A] rounded-xl px-8 py-6 flex flex-col items-center gap-3 shadow-2xl">
-            <div className="w-7 h-7 rounded-full border-2 border-[#3F3F46] border-t-[#3B82F6] animate-spin" />
-            <p className="text-sm font-medium text-white">
+        <div className="fixed inset-0 z-50 bg-white/75 backdrop-blur-sm flex items-center justify-center">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl px-8 py-6 flex flex-col items-center gap-3 shadow-xl">
+            <div className="w-7 h-7 rounded-full border-2 border-[#CBD5E1] border-t-[#1D4E56] animate-spin" />
+            <p className="text-sm font-medium text-[#0F172A]">
               {progress.total > 1 ? `ZIPを作成中… ${progress.done} / ${progress.total}` : '書き出し中…'}
             </p>
           </div>
@@ -443,38 +441,38 @@ export default function PhotoFrameSite() {
 
       {/* ドラッグオーバー時の全画面ガイド */}
       {dragging && (
-        <div className="fixed inset-0 z-40 bg-[#3B82F6]/15 backdrop-blur-[2px] border-2 border-dashed border-[#3B82F6] pointer-events-none flex items-center justify-center">
-          <div className="bg-[#18181B]/95 border border-[#3B82F6]/60 px-8 py-5 rounded-2xl shadow-2xl">
-            <p className="text-base font-semibold text-white">ここにドロップして画像を読み込む</p>
+        <div className="fixed inset-0 z-40 bg-[#1D4E56]/10 backdrop-blur-[2px] border-2 border-dashed border-[#1D4E56] pointer-events-none flex items-center justify-center">
+          <div className="bg-white border border-[#1D4E56]/40 px-8 py-5 rounded-2xl shadow-xl">
+            <p className="text-base font-semibold text-[#0F172A]">ここにドロップして画像を読み込む</p>
           </div>
         </div>
       )}
 
       {/* トップバー */}
-      <header className="h-14 shrink-0 px-4 sm:px-6 border-b border-[#27272A] bg-[#131316] flex items-center justify-between gap-4">
+      <header className="h-14 shrink-0 px-4 sm:px-6 border-b border-[#E2E8F0] bg-white flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[#3B82F6] flex items-center justify-center shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-[#1D4E56] flex items-center justify-center shrink-0">
             <div className="w-3.5 h-3.5 border-2 border-white rounded-[2px]" />
           </div>
           <div className="flex items-baseline gap-2 truncate">
-            <span className="text-sm font-semibold tracking-tight text-white">TIALA Frame</span>
-            <span className="hidden sm:inline text-[11px] text-[#71717A]">Studio</span>
+            <span className="text-sm font-semibold tracking-tight text-[#0F172A]">TIALA Frame</span>
+            <span className="hidden sm:inline text-[11px] text-[#64748B]">Studio</span>
           </div>
           {images.length > 0 && (
-            <span className="hidden md:inline-flex items-center gap-1.5 ml-2 px-2 py-0.5 rounded-md bg-[#27272A] text-[11px] text-[#A1A1AA]">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span className="hidden md:inline-flex items-center gap-1.5 ml-2 px-2.5 py-0.5 rounded-full bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] text-[#475569]">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
               {format === 'jpeg' ? `EXIF保持 (${exifCount}/${images.length})` : 'PNG出力'}
             </span>
           )}
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <label className="hidden sm:flex items-center gap-2 text-xs text-[#A1A1AA] cursor-pointer select-none pr-2 border-r border-[#27272A]">
+          <label className="hidden sm:flex items-center gap-2 text-xs text-[#475569] cursor-pointer select-none pr-2 border-r border-[#E2E8F0]">
             <input
               type="checkbox"
               checked={autoDownload}
               onChange={(e) => setAutoDownload(e.target.checked)}
-              className="accent-[#3B82F6] w-3.5 h-3.5 rounded"
+              className="accent-[#1D4E56] w-3.5 h-3.5 rounded"
             />
             自動DL
           </label>
@@ -482,7 +480,7 @@ export default function PhotoFrameSite() {
           <button
             type="button"
             onClick={() => document.getElementById('fileInput').click()}
-            className="h-9 px-3.5 rounded-lg bg-[#27272A] hover:bg-[#3F3F46] text-xs font-medium text-white transition"
+            className="h-9 px-3.5 rounded-lg bg-[#F1F5F9] hover:bg-[#E2E8F0] text-xs font-medium text-[#0F172A] transition"
           >
             + 画像を追加
           </button>
@@ -491,7 +489,7 @@ export default function PhotoFrameSite() {
             type="button"
             onClick={runDownload}
             disabled={images.length === 0 || loading}
-            className="h-9 px-4 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-white transition flex items-center gap-2"
+            className="h-9 px-4 rounded-lg bg-[#1D4E56] hover:bg-[#153B41] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-white transition flex items-center gap-2"
           >
             <span>書き出し</span>
             {images.length > 0 && (
@@ -506,13 +504,13 @@ export default function PhotoFrameSite() {
       {/* メイン領域：左＝作業台キャンバス ／ 右＝インスペクタパネル */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0">
         {/* 左：プレビュー作業台 */}
-        <main className="wb-grid-bg flex-1 flex flex-col min-w-0 min-h-[420px] lg:min-h-0">
+        <main className="wb-stage-bg flex-1 flex flex-col min-w-0 min-h-[420px] lg:min-h-0">
           {/* キャンバス中央エリア */}
           <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-10 relative overflow-hidden">
             {images.length === 1 ? (
               <>
                 <div
-                  className="relative w-full max-w-[520px] max-h-full flex items-center justify-center shadow-[0_24px_70px_rgba(0,0,0,0.65)] ring-1 ring-white/10"
+                  className="relative w-full max-w-[520px] max-h-full flex items-center justify-center shadow-[0_18px_50px_rgba(15,23,42,0.14)] ring-1 ring-[#CBD5E1]/70"
                   style={{ aspectRatio: `${ratio.w} / ${ratio.h}` }}
                 >
                   <canvas
@@ -525,20 +523,20 @@ export default function PhotoFrameSite() {
                     style={{ cursor: isPositioning ? 'grabbing' : canDrag ? 'grab' : 'default' }}
                   />
                 </div>
-                <div className="mt-4 flex items-center gap-3 text-[11px] text-[#71717A]">
+                <div className="mt-4 flex items-center gap-3 text-[11px] text-[#64748B]">
                   <span>{ratio.label}</span>
                   <span>•</span>
                   <span>余白 {framePct}%</span>
                   <span>•</span>
-                  <span className={isPositioning ? 'text-[#60A5FA]' : ''}>
+                  <span className={isPositioning ? 'text-[#1D4E56] font-medium' : ''}>
                     {isPositioning ? '位置を調整中…' : '画像をドラッグで位置調整'}
                   </span>
                 </div>
               </>
             ) : images.length > 1 ? (
-              <div className="bg-[#18181B]/90 border border-[#27272A] rounded-2xl px-8 py-10 text-center max-w-sm shadow-xl">
-                <p className="text-3xl font-bold text-white mb-1">{images.length} 枚</p>
-                <p className="text-xs text-[#A1A1AA] leading-relaxed">
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl px-8 py-10 text-center max-w-sm shadow-sm">
+                <p className="text-3xl font-bold text-[#0F172A] mb-1">{images.length} 枚</p>
+                <p className="text-xs text-[#64748B] leading-relaxed">
                   一括モードで選択中です。<br />右の設定がすべての画像に適用され、ZIPで書き出されます。
                 </p>
               </div>
@@ -546,15 +544,15 @@ export default function PhotoFrameSite() {
               <button
                 type="button"
                 onClick={() => document.getElementById('fileInput').click()}
-                className="group w-full max-w-md aspect-[4/3] rounded-2xl border border-dashed border-[#3F3F46] hover:border-[#3B82F6] bg-[#18181B]/50 hover:bg-[#18181B]/80 transition flex flex-col items-center justify-center p-8 text-center"
+                className="group w-full max-w-md aspect-[4/3] rounded-2xl border-2 border-dashed border-[#CBD5E1] hover:border-[#1D4E56] bg-white/80 hover:bg-white transition flex flex-col items-center justify-center p-8 text-center shadow-sm"
               >
-                <div className="w-12 h-12 rounded-xl bg-[#27272A] group-hover:bg-[#3B82F6]/20 flex items-center justify-center mb-4 transition">
-                  <span className="text-2xl font-light text-[#A1A1AA] group-hover:text-[#60A5FA]">+</span>
+                <div className="w-12 h-12 rounded-xl bg-[#F1F5F9] group-hover:bg-[#1D4E56]/10 flex items-center justify-center mb-4 transition">
+                  <span className="text-2xl font-light text-[#64748B] group-hover:text-[#1D4E56]">+</span>
                 </div>
-                <p className="text-sm font-medium text-white mb-1">
+                <p className="text-sm font-medium text-[#0F172A] mb-1">
                   画像をドロップ、またはクリックして選択
                 </p>
-                <p className="text-xs text-[#71717A]">
+                <p className="text-xs text-[#64748B]">
                   Ctrl+V (⌘V) の貼り付けにも対応 • JPEG / PNG
                 </p>
               </button>
@@ -563,19 +561,19 @@ export default function PhotoFrameSite() {
 
           {/* 下部フィルムストリップ */}
           {images.length > 0 && (
-            <div className="shrink-0 h-24 px-4 sm:px-6 border-t border-[#27272A] bg-[#131316]/90 flex items-center gap-3">
+            <div className="shrink-0 h-24 px-4 sm:px-6 border-t border-[#E2E8F0] bg-white/95 flex items-center gap-3">
               <div className="wb-scroll flex-1 flex items-center gap-2.5 overflow-x-auto py-2">
                 {images.map((it) => (
                   <div
                     key={it.id}
-                    className="relative group shrink-0 w-14 h-14 rounded-lg overflow-hidden border border-[#27272A] bg-[#09090B]"
+                    className="relative group shrink-0 w-14 h-14 rounded-lg overflow-hidden border border-[#E2E8F0] bg-[#F8FAFC]"
                   >
                     <img src={it.url} alt="" className="w-full h-full object-cover" />
                     <button
                       type="button"
                       onClick={() => removeImage(it.id)}
                       aria-label="この画像を削除"
-                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white text-[10px] opacity-0 group-hover:opacity-100 focus:opacity-100 transition flex items-center justify-center hover:bg-red-500"
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/75 text-white text-[10px] opacity-0 group-hover:opacity-100 focus:opacity-100 transition flex items-center justify-center hover:bg-rose-600"
                     >
                       ✕
                     </button>
@@ -585,7 +583,7 @@ export default function PhotoFrameSite() {
               <button
                 type="button"
                 onClick={clearAll}
-                className="shrink-0 text-[11px] font-medium text-[#A1A1AA] hover:text-red-400 px-3 py-1.5 rounded-lg border border-[#27272A] hover:border-red-400/40 transition"
+                className="shrink-0 text-[11px] font-medium text-[#475569] hover:text-rose-600 px-3 py-1.5 rounded-lg border border-[#E2E8F0] hover:border-rose-300 transition"
               >
                 全消去
               </button>
@@ -594,21 +592,21 @@ export default function PhotoFrameSite() {
         </main>
 
         {/* 右：インスペクタパネル */}
-        <aside className="wb-scroll w-full lg:w-[320px] xl:w-[340px] shrink-0 bg-[#131316] border-t lg:border-t-0 lg:border-l border-[#27272A] overflow-y-auto p-5 flex flex-col gap-6">
+        <aside className="wb-scroll w-full lg:w-[320px] xl:w-[340px] shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-[#E2E8F0] overflow-y-auto p-5 flex flex-col gap-6">
           {/* モバイル用自動DL */}
-          <label className="sm:hidden flex items-center justify-between text-xs text-[#A1A1AA] bg-[#18181B] px-3 py-2.5 rounded-lg border border-[#27272A]">
+          <label className="sm:hidden flex items-center justify-between text-xs text-[#475569] bg-[#F8FAFC] px-3 py-2.5 rounded-lg border border-[#E2E8F0]">
             <span>選択したら自動でダウンロード</span>
             <input
               type="checkbox"
               checked={autoDownload}
               onChange={(e) => setAutoDownload(e.target.checked)}
-              className="accent-[#3B82F6] w-4 h-4"
+              className="accent-[#1D4E56] w-4 h-4"
             />
           </label>
 
           {/* テンプレ */}
           <section>
-            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#71717A] mb-2.5">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] mb-2.5">
               テンプレ
             </h2>
             <div className="flex flex-wrap gap-2">
@@ -626,8 +624,8 @@ export default function PhotoFrameSite() {
                     className={[
                       'px-3 py-1.5 rounded-lg text-xs font-medium transition border',
                       active
-                        ? 'bg-[#3B82F6]/15 border-[#3B82F6] text-[#60A5FA]'
-                        : 'bg-[#18181B] border-[#27272A] text-[#D4D4D8] hover:border-[#3F3F46]',
+                        ? 'bg-[#1D4E56]/10 border-[#1D4E56] text-[#1D4E56]'
+                        : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#334155] hover:border-[#CBD5E1]',
                     ].join(' ')}
                   >
                     {t.label}
@@ -639,7 +637,7 @@ export default function PhotoFrameSite() {
 
           {/* 比率 */}
           <section>
-            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#71717A] mb-2.5">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] mb-2.5">
               アスペクト比
             </h2>
             <div className="grid grid-cols-5 gap-1.5">
@@ -653,8 +651,8 @@ export default function PhotoFrameSite() {
                     className={[
                       'py-2 rounded-lg text-[11px] font-medium transition border',
                       active
-                        ? 'bg-white text-[#09090B] border-white'
-                        : 'bg-[#18181B] border-[#27272A] text-[#A1A1AA] hover:text-white hover:border-[#3F3F46]',
+                        ? 'bg-[#1D4E56] text-white border-[#1D4E56]'
+                        : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:text-[#0F172A] hover:border-[#CBD5E1]',
                     ].join(' ')}
                   >
                     {r.label}
@@ -667,10 +665,10 @@ export default function PhotoFrameSite() {
           {/* フレーム厚さ */}
           <section>
             <div className="flex items-center justify-between mb-2.5">
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#71717A]">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
                 フレーム厚さ
               </h2>
-              <span className="text-xs font-semibold text-white tabular-nums">{framePct}%</span>
+              <span className="text-xs font-semibold text-[#0F172A] tabular-nums">{framePct}%</span>
             </div>
             <div className="grid grid-cols-5 gap-1.5 mb-3">
               {FRAME_PRESETS.map((p) => {
@@ -683,8 +681,8 @@ export default function PhotoFrameSite() {
                     className={[
                       'py-1.5 rounded-lg text-[11px] font-medium transition border',
                       active
-                        ? 'bg-white text-[#09090B] border-white'
-                        : 'bg-[#18181B] border-[#27272A] text-[#A1A1AA] hover:text-white hover:border-[#3F3F46]',
+                        ? 'bg-[#1D4E56] text-white border-[#1D4E56]'
+                        : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:text-[#0F172A] hover:border-[#CBD5E1]',
                     ].join(' ')}
                   >
                     {p.label}
@@ -704,7 +702,7 @@ export default function PhotoFrameSite() {
 
           {/* 配置 */}
           <section>
-            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#71717A] mb-2.5">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] mb-2.5">
               画像の配置
             </h2>
             <div className="grid grid-cols-5 gap-1.5">
@@ -721,8 +719,8 @@ export default function PhotoFrameSite() {
                     className={[
                       'py-1.5 rounded-lg text-[11px] font-medium transition border',
                       active
-                        ? 'bg-white text-[#09090B] border-white'
-                        : 'bg-[#18181B] border-[#27272A] text-[#A1A1AA] hover:text-white hover:border-[#3F3F46]',
+                        ? 'bg-[#1D4E56] text-white border-[#1D4E56]'
+                        : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:text-[#0F172A] hover:border-[#CBD5E1]',
                     ].join(' ')}
                   >
                     {p.label}
@@ -732,21 +730,21 @@ export default function PhotoFrameSite() {
             </div>
           </section>
 
-          <div className="h-px bg-[#27272A]" />
+          <div className="h-px bg-[#E2E8F0]" />
 
           {/* 書き出し設定 */}
           <section className="flex flex-col gap-4">
-            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#71717A]">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
               書き出し設定
             </h2>
 
             <div className="grid grid-cols-2 gap-3">
               <label className="flex flex-col gap-1.5">
-                <span className="text-[11px] text-[#A1A1AA]">長辺サイズ</span>
+                <span className="text-[11px] text-[#475569]">長辺サイズ</span>
                 <select
                   value={outputSize}
                   onChange={(e) => setOutputSize(Number(e.target.value))}
-                  className="h-9 px-2.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs text-white focus:outline-none focus:border-[#3B82F6]"
+                  className="h-9 px-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1D4E56]"
                 >
                   <option value={1200}>1200 px</option>
                   <option value={1600}>1600 px</option>
@@ -756,14 +754,14 @@ export default function PhotoFrameSite() {
               </label>
 
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] text-[#A1A1AA]">フォーマット</span>
-                <div className="h-9 p-0.5 rounded-lg bg-[#18181B] border border-[#27272A] grid grid-cols-2">
+                <span className="text-[11px] text-[#475569]">フォーマット</span>
+                <div className="h-9 p-0.5 rounded-lg bg-[#F1F5F9] border border-[#E2E8F0] grid grid-cols-2">
                   <button
                     type="button"
                     onClick={() => setFormat('jpeg')}
                     className={[
                       'rounded-md text-[11px] font-medium transition',
-                      format === 'jpeg' ? 'bg-[#3B82F6] text-white' : 'text-[#A1A1AA] hover:text-white',
+                      format === 'jpeg' ? 'bg-[#1D4E56] text-white' : 'text-[#475569] hover:text-[#0F172A]',
                     ].join(' ')}
                   >
                     JPEG
@@ -773,7 +771,7 @@ export default function PhotoFrameSite() {
                     onClick={() => setFormat('png')}
                     className={[
                       'rounded-md text-[11px] font-medium transition',
-                      format === 'png' ? 'bg-[#3B82F6] text-white' : 'text-[#A1A1AA] hover:text-white',
+                      format === 'png' ? 'bg-[#1D4E56] text-white' : 'text-[#475569] hover:text-[#0F172A]',
                     ].join(' ')}
                   >
                     PNG
@@ -785,8 +783,8 @@ export default function PhotoFrameSite() {
             {format === 'jpeg' && (
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] text-[#A1A1AA]">JPEG 画質</span>
-                  <span className="text-xs font-semibold text-white tabular-nums">
+                  <span className="text-[11px] text-[#475569]">JPEG 画質</span>
+                  <span className="text-xs font-semibold text-[#0F172A] tabular-nums">
                     {Math.round(quality * 100)}%
                   </span>
                 </div>
@@ -803,7 +801,7 @@ export default function PhotoFrameSite() {
             )}
           </section>
 
-          <p className="mt-auto pt-4 text-[10px] text-[#52525B] text-center">
+          <p className="mt-auto pt-4 text-[10px] text-[#94A3B8] text-center">
             © 2025 TIALA Frame Studio
           </p>
         </aside>
